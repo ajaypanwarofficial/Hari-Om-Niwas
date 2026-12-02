@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T05:05:10.222Z",
+  "generatedAt": "2026-12-02T11:45:26.482Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -20,8 +20,9 @@
     {
       "name": "MMT / Goibibo",
       "key": "ingo",
-      "ok": true,
-      "count": 0
+      "ok": false,
+      "error": "HTTP 502",
+      "carriedForward": 1
     },
     {
       "name": "Agoda",
