@@ -259,8 +259,9 @@ async function guestOrder(req, env, ctx) {
       VALUES (?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 1, ?, ?, ?) RETURNING *`)
     .bind(created, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null,
       room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip).first();
-  await log(env, r.id, 'guest', 'placed: ' + items.map((i) => i.qty + ' × ' + i.name).join(', '));
-  ctx.waitUntil(pushAll(env, orderPush(r, 'new')));
+  // The order is saved: from here nothing may fail the request, or the guest would also send it on WhatsApp.
+  ctx.waitUntil(pushAll(env, orderPush(r, 'new')).catch(() => {}));
+  try { await log(env, r.id, 'guest', 'placed: ' + items.map((i) => i.qty + ' × ' + i.name).join(', ')); } catch (e) { /* log only */ }
   return json(req, 200, { id: r.id, token, serveAt: r.serve_at, total: r.total, tooSoon: !!r.too_soon, items });
 }
 

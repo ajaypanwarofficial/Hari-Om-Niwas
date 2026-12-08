@@ -173,6 +173,14 @@
   .basket { position: sticky; bottom: 0; margin: 22px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--ground); border-top: 1.4px solid var(--sand); }
   .basket .sum { display: flex; justify-content: space-between; font-family: 'Work Sans', sans-serif; font-size: 13px; color: var(--faint); margin-bottom: 8px; }
   .basket .sum b { color: var(--text); font-weight: 500; }
+  .sent { margin-top: 22px; padding: 14px 16px; }
+  .sent h3 { margin: 0 0 4px; font-family: 'Work Sans', sans-serif; font-weight: 500; font-size: 16px; color: var(--heading); }
+  .sent p { margin: 4px 0; font-size: 15.5px; }
+  .sent .st { font-family: 'Work Sans', sans-serif; font-size: 14px; color: var(--olive); }
+  .sent ul { margin: 8px 0; padding-left: 18px; font-size: 15px; }
+  .item.off b, .item.off .p { text-decoration: line-through; color: var(--faint); }
+  .item.off .step { opacity: .35; pointer-events: none; }
+  .item .nt { display: inline-block; font-family: 'Work Sans', sans-serif; font-style: normal; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--terra); margin-left: 6px; }
   .warn { color: var(--terra); font-family: 'Work Sans', sans-serif; font-size: 12.5px; margin: 0 0 8px; }
 
   /* ---------- Guide ---------- */
@@ -341,7 +349,7 @@
   <!-- ================= FOOD ================= -->
   <section data-view="food" hidden>
     <div class="bar"><a class="back" href="#" data-back aria-label="Back"><svg class="i"><use href="#i-back"/></svg></a><div><small>From our kitchen</small><h2>Food &amp; Chai</h2></div></div>
-    <p class="lede">Everything is made in our own kitchen, nothing sits ready under a lamp. Pick what you'd like, tell us when, and send it — the order comes to us on WhatsApp.</p>
+    <p class="lede">Everything is made in our own kitchen, nothing sits ready under a lamp. Pick what you'd like, tell us when, and send it — it rings straight in our kitchen.</p>
     <div class="menu" id="menu"></div>
 
     <p class="label">When would you like it?</p>
@@ -357,8 +365,9 @@
     <div class="basket">
       <p class="warn" id="warn" hidden></p>
       <div class="sum"><span id="count">Nothing picked yet</span><b id="total"></b></div>
-      <button class="btn" id="send" disabled><svg class="i"><use href="#i-chat"/></svg>Send order on WhatsApp</button>
+      <button class="btn" id="send" disabled><svg class="i"><use href="#i-chat"/></svg>Send order</button>
     </div>
+    <div class="card sent" id="sent" hidden aria-live="polite"></div>
   </section>
 
   <!-- ================= GUIDE ================= -->
@@ -520,6 +529,8 @@ var PHONE = '919414195901';                 // WhatsApp + call
 // Wi-Fi is NOT stored here (this repo is public). The room tag's link carries a key (?k=…);
 // the page trades it with the Worker for the network name and password.
 var WIFI_API = 'https://hon-sync-timer.panwarajay149.workers.dev/wifi';
+// Orders go to our kitchen app (it rings the family's phones); WhatsApp is the fallback.
+var KITCHEN_API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : 'https://hon-kitchen.panwarajay149.workers.dev';
 var HOME  = '26.30972,73.04837';            // our pin, used as the start of every Directions link
 
 // Kitchen menu, from the Menu Book. 4th field '1h' / '2h' = hours of notice; shows a tag and a warning if ordered too soon.
@@ -696,7 +707,7 @@ var NEAR = [
     qty[i] = Math.max(0, Math.min(20, (qty[i] || 0) + +b.getAttribute('data-d')));
     row.querySelector('.step span').textContent = qty[i];
     row.classList.toggle('on', qty[i] > 0);
-    sum();
+    sendErr = ''; sum();
   });
   var when = 'Now, please';
   $('#when').addEventListener('click', function (e) {
@@ -705,9 +716,9 @@ var NEAR = [
     when = b.getAttribute('data-when');
     $('#when-time').hidden = when !== 'time';
     if (when === 'time') $('#when-time').focus();
-    sum();
+    sendErr = ''; sum();
   });
-  $('#when-time').addEventListener('input', sum);
+  $('#when-time').addEventListener('input', function () { sendErr = ''; sum(); });
   function whenText() {
     if (when !== 'time') return when;
     var v = $('#when-time').value; if (!v) return 'At a time I will tell you';
@@ -720,20 +731,106 @@ var NEAR = [
     list.forEach(function (x) { n += x.n; total += x.n * x.it[1]; if (x.it[3]) need = Math.max(need, parseInt(x.it[3], 10)); });
     $('#count').textContent = n ? n + (n === 1 ? ' item' : ' items') : 'Nothing picked yet';
     $('#total').textContent = n ? rupee(total) : '';
-    $('#send').disabled = !n;
+    $('#send').disabled = !n || sending || (when === 'time' && !$('#when-time').value);
     var warn = '';
     var soon = when === 'Now, please' || (when === 'In about an hour' && need > 1);
     if (when === 'time' && $('#when-time').value) { var tp = $('#when-time').value.split(':'), now = new Date(), at = new Date(); at.setHours(+tp[0], +tp[1], 0, 0); if (at < now) at.setDate(at.getDate() + 1); soon = at - now < need * 3600 * 1000; }
-    if (need && soon) warn = 'Some of this is cooked from scratch and needs about ' + (need === 1 ? 'an hour' : need + ' hours') + '. We will tell you the time on WhatsApp.';
+    if (need && soon) warn = 'Some of this is cooked from scratch and needs about ' + (need === 1 ? 'an hour' : need + ' hours') + '. We will tell you the time.';
+    if (sendErr) { $('#warn').innerHTML = esc(sendErr) + ' <a href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener">Send on WhatsApp instead</a>'; $('#warn').hidden = false; return; }
     $('#warn').textContent = warn; $('#warn').hidden = !warn;
+  }
+  var sending = false, sendErr = '';
+  function waOrder(list, note) {
+    var total = 0, lines = list.map(function (x) { total += x.n * x.it[1]; return '• ' + x.n + ' × ' + x.it[0] + ' — ' + rupee(x.n * x.it[1]); });
+    return 'Hi! Food order from upstairs' + (ROOM ? ' (' + ROOM + ')' : '') + ':\n\n' + lines.join('\n') + '\n\nTotal: ' + rupee(total) + '\nWhen: ' + whenText() + (note ? '\nNote: ' + note : '');
+  }
+  function clearPicks() {
+    qty = {};
+    $$('#menu .item[data-i]').forEach(function (row) { row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; });
+    $('#note').value = ''; sum();
   }
   $('#send').addEventListener('click', function () {
     var list = picked(); if (!list.length) return;
-    var total = 0, lines = list.map(function (x) { total += x.n * x.it[1]; return '• ' + x.n + ' × ' + x.it[0] + ' — ' + rupee(x.n * x.it[1]); });
     var note = $('#note').value.trim();
-    var msg = 'Hi! Food order from upstairs' + (ROOM ? ' (' + ROOM + ')' : '') + ':\n\n' + lines.join('\n') + '\n\nTotal: ' + rupee(total) + '\nWhen: ' + whenText() + (note ? '\nNote: ' + note : '');
-    window.open(wa(msg), '_blank', 'noopener');
+    // No room-tag key on this phone: the kitchen won't take it, so use WhatsApp as before.
+    if (!key || !window.fetch) { window.open(wa(waOrder(list, note)), '_blank', 'noopener'); return; }
+    var btn = $('#send'); sending = true; sendErr = ''; btn.disabled = true; btn.lastChild.textContent = 'Sending…';
+    var whenKey = when === 'Now, please' ? 'now' : when === 'In about an hour' ? '1h' : when === 'Breakfast tomorrow' ? 'breakfast' : 'time';
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    function done() { clearTimeout(tm); sending = false; btn.lastChild.textContent = 'Send order'; sum(); }
+    function unsure() {   // the kitchen may or may not have it: don't send twice on our own, let the guest choose
+      sendErr = 'We could not confirm the order reached the kitchen.'; done();
+    }
+    fetch(KITCHEN_API + '/api/order', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({ items: list.map(function (x) { return { name: x.it[0], qty: x.n }; }), when: whenKey, time: $('#when-time').value, note: note, room: room, k: key })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; });
+    }, function (e) { return { s: e && e.name === 'AbortError' ? -1 : 0, j: {} }; })
+      .then(function (res) {
+        if (res.s === 200 && res.j.id) {
+          var o = { id: res.j.id, t: res.j.token, at: Date.now(), serveAt: res.j.serveAt, now: whenKey === 'now', items: res.j.items, total: res.j.total };
+          try { localStorage.setItem('hon-order', JSON.stringify(o)); } catch (e) {}
+          clearPicks(); done();
+          try { showOrder(o, 'new'); say('Sent to the kitchen'); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
+        } else if (res.s === 400) {
+          sendErr = res.j.error || 'Something in the order is not right.'; done(); loadOff();
+        } else if (res.s === 0 || res.s === 403 || res.s === 429) {
+          // never reached the kitchen (offline / no key / too many): WhatsApp, as before
+          done(); say('Opening WhatsApp'); location.href = wa(waOrder(list, note));
+        } else unsure();   // timed out or server error: it may already be in the kitchen
+      });
   });
+
+  // ---- the guest's last order: what happened to it ----
+  var pollT;
+  // Kitchen times are Jodhpur time, whatever the guest's phone is set to.
+  var IST = 330 * 60000;
+  function istDay(ms) { return new Date(ms + IST).toISOString().slice(0, 10); }
+  function fmtTime(ms) { var d = new Date(ms + IST), h = d.getUTCHours(), m = d.getUTCMinutes(); return (h % 12 || 12) + ':' + two(m) + (h < 12 ? ' am' : ' pm'); }
+  function showOrder(o, status) {
+    var box = $('#sent'), today = istDay(Date.now()) === istDay(o.serveAt);
+    var when = o.now ? 'Coming up as soon as it is ready.' : 'For ' + (today ? '' : 'tomorrow, ') + fmtTime(o.serveAt) + '.';
+    var st = status === 'new' ? 'Ringing in our kitchen…' : status === 'ack' ? 'We have seen it and we are on it.' : status === 'served' ? 'Served. Enjoy!' : status === 'cancelled' ? 'Cancelled. Message us if that is a surprise.' : '';
+    box.innerHTML = '<h3>Order #' + o.id + ' is with us ✓</h3><p class="st">' + esc(st) + '</p><p>' + esc(when) + '</p>' +
+      '<ul>' + (o.items || []).map(function (i) { return '<li>' + i.qty + ' × ' + esc(i.name) + '</li>'; }).join('') + '</ul>' +
+      '<p class="muted" style="font-size:14px">Total ' + rupee(o.total || 0) + ', settled at check-out. To change anything, <a href="' + wa('Hi! About order #' + o.id + ': ') + '" target="_blank" rel="noopener">message us</a>.</p>';
+    box.hidden = false;
+    clearTimeout(pollT);
+    var live = Date.now() - o.at < 36 * 3600 * 1000 && Date.now() < o.serveAt + 6 * 3600 * 1000;
+    if (live && status !== 'served' && status !== 'cancelled') pollT = setTimeout(function () { checkOrder(o); }, 20000);
+  }
+  function checkOrder(o) {
+    if (document.hidden) { pollT = setTimeout(function () { checkOrder(o); }, 20000); return; }
+    fetch(KITCHEN_API + '/api/order/' + o.id + '?t=' + encodeURIComponent(o.t), { cache: 'no-store' })
+      .then(function (r) { if (r.status === 404) return 'gone'; return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (j === 'gone') { $('#sent').hidden = true; try { localStorage.removeItem('hon-order'); } catch (e) {} return; }
+        if (j) { o.items = j.items; o.total = j.total; o.serveAt = j.serveAt; showOrder(o, j.status); } else showOrder(o, '');
+      },
+            function () { showOrder(o, ''); });
+  }
+  try {
+    var last = JSON.parse(localStorage.getItem('hon-order') || 'null');
+    if (last && Date.now() - last.at < 36 * 3600 * 1000 && Date.now() < last.serveAt + 6 * 3600 * 1000) checkOrder(last);
+  } catch (e) {}
+
+  // ---- dishes we can't make today ----
+  function loadOff() {
+    if (!window.fetch) return;
+    fetch(KITCHEN_API + '/api/menu', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      var off = {};
+      (j.sections || []).forEach(function (s) { s.items.forEach(function (i) { if (i.off) off[i.name] = 1; }); });
+      $$('#menu .item[data-i]').forEach(function (row) {
+        var i = +row.getAttribute('data-i'), name = flat[i][0], isOff = !!off[name], b = row.querySelector('b');
+        row.classList.toggle('off', isOff);
+        var tag = row.querySelector('.nt'); if (tag) tag.remove();
+        if (isOff) { b.insertAdjacentHTML('afterend', '<span class="nt">Not today</span>'); if (qty[i]) { qty[i] = 0; row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; } }
+      });
+      sum();
+    }).catch(function () {});
+  }
+  loadOff();
 
   // ---- guide ----
   // The guide index is grouped by what you want to do; each group lists its GUIDE lists by id.
