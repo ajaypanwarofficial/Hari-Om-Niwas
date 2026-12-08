@@ -1,0 +1,26 @@
+name = "hon-kitchen"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+preview_urls = false
+
+# Repeating alerts and serve-time reminders
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hon-kitchen"
+database_id = "60724cd7-f92c-4942-a371-8386a0c5eb6f"
+
+# Checks the room-tag key (the same one that unlocks Wi-Fi on /stay)
+[[services]]
+binding = "SYNC"
+service = "hon-sync-timer"
+
+# Translates guests' notes into Hindi
+[ai]
+binding = "AI"
+
+[vars]
+SITE = "https://hariomniwas.in"

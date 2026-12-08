@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#5C3A28">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="HON Kitchen">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>HON Kitchen · रसोई</title>
+<link rel="manifest" href="/kitchen/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/kitchen/apple-touch-icon.png">
+<link rel="icon" href="/kitchen/icon-192.png">
+<style>
+  :root {
+    --paper: #F3EDE0; --ink: #3B2E22; --terra: #B85C38; --olive: #6B6B44; --sand: #D9C9AC; --teak: #5C3A28; --faint: #8B7D68;
+    --card: #FBF7EE; --tint: #EFE6D4; --red: #B3261E; --green: #3F6B3A;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.45 -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .en { color: var(--faint); font-size: .78em; font-weight: 400; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: calc(10px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid var(--sand); display: flex; align-items: center; gap: 10px; }
+  header h1 { margin: 0; font-size: 20px; color: var(--teak); flex: 1; }
+  .chip { border: 1px solid var(--sand); background: var(--card); border-radius: 99px; padding: 6px 12px; font-size: 14px; white-space: nowrap; }
+  .chip.off { background: var(--red); color: #fff; border-color: var(--red); }
+  main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
+  h2 { font-size: 15px; letter-spacing: .04em; color: var(--olive); margin: 22px 4px 10px; font-weight: 600; }
+  .empty { text-align: center; color: var(--faint); padding: 40px 10px; }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--card); border-top: 1px solid var(--sand); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; padding: 10px 4px 12px; font-size: 16px; color: var(--faint); }
+  nav button[aria-current="true"] { color: var(--teak); font-weight: 700; box-shadow: inset 0 3px 0 var(--terra); }
+  nav .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 13px; margin-left: 4px; }
+
+  .card { background: var(--card); border: 1px solid var(--sand); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+  .card.new { border: 2px solid var(--red); box-shadow: 0 0 0 4px rgba(179,38,30,.12); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 9px rgba(179,38,30,.05); } }
+  .card.done { opacity: .72; }
+  .when { font-size: 26px; font-weight: 700; color: var(--teak); line-height: 1.2; }
+  .when .rel { display: block; font-size: 16px; font-weight: 600; color: var(--olive); }
+  .when .rel.late { color: var(--red); }
+  .warn { background: #FBE6DF; color: #7A2A12; border-radius: 10px; padding: 8px 10px; margin: 10px 0 0; font-size: 15px; }
+  .items { list-style: none; padding: 0; margin: 12px 0 6px; }
+  .items li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px dashed var(--sand); font-size: 22px; font-weight: 600; }
+  .items li:first-child { border-top: 0; }
+  .items .q { min-width: 44px; color: var(--terra); }
+  .items .n { flex: 1; }
+  .items .n .en { display: block; font-size: 14px; }
+  .items .p { font-size: 15px; color: var(--faint); font-weight: 400; }
+  .note { background: var(--tint); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 18px; }
+  .note .en { display: block; font-size: 14px; margin-top: 4px; }
+  .meta { color: var(--faint); font-size: 14px; margin-top: 8px; }
+  .row { display: flex; gap: 10px; margin-top: 12px; }
+  .btn { border: 0; border-radius: 14px; padding: 16px 14px; font-size: 20px; font-weight: 700; background: var(--teak); color: #fff; flex: 1; }
+  .btn.go { background: var(--red); }
+  .btn.ok { background: var(--green); }
+  .btn.ghost { background: var(--tint); color: var(--ink); font-weight: 600; flex: 0 0 auto; }
+  .btn.small { padding: 10px 14px; font-size: 16px; }
+  .btn .en { color: inherit; opacity: .8; display: block; font-size: 13px; font-weight: 500; }
+  .btn:disabled { opacity: .5; }
+
+  .stay .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .stay .src { font-size: 20px; font-weight: 700; color: var(--teak); }
+  .stay .sum { font-size: 24px; font-weight: 800; }
+  .stay .dates { color: var(--faint); font-size: 15px; }
+  .tag { display: inline-block; font-size: 13px; border-radius: 99px; padding: 2px 9px; background: var(--tint); margin-left: 6px; vertical-align: middle; }
+  .tag.now { background: var(--olive); color: #fff; }
+  .tag.paid { background: var(--green); color: #fff; }
+  .bill { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 15px; }
+  .bill td { padding: 6px 0; border-top: 1px dashed var(--sand); vertical-align: top; }
+  .bill td:last-child { text-align: right; white-space: nowrap; }
+  .bill .t { color: var(--faint); font-size: 13px; }
+  .bill tr.bx td { cursor: pointer; }
+  details > summary { list-style: none; cursor: pointer; }
+  details > summary::-webkit-details-marker { display: none; }
+
+  .mi { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-top: 1px solid var(--sand); }
+  .mi .n { flex: 1; font-size: 18px; }
+  .mi.off .n { text-decoration: line-through; color: var(--faint); }
+  .switch { border: 1px solid var(--sand); background: var(--card); border-radius: 99px; padding: 8px 12px; font-size: 14px; min-width: 120px; }
+  .mi.off .switch { background: var(--red); color: #fff; border-color: var(--red); }
+
+  /* sheet (editor) */
+  .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(40,30,20,.45); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet[hidden] { display: none; }
+  .panel { background: var(--paper); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .panel h3 { margin: 0 0 12px; font-size: 22px; color: var(--teak); }
+  .ed { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px dashed var(--sand); }
+  .ed .n { flex: 1; font-size: 18px; font-weight: 600; }
+  .ed .n .en { display: block; }
+  .ed input.price { width: 76px; padding: 8px; border: 1px solid var(--sand); border-radius: 10px; background: var(--card); text-align: right; }
+  .step { display: flex; align-items: center; border: 1px solid var(--sand); border-radius: 99px; background: var(--card); }
+  .step button { border: 0; background: none; width: 40px; height: 40px; font-size: 22px; color: var(--terra); }
+  .step span { min-width: 24px; text-align: center; font-weight: 700; }
+  .x { border: 0; background: none; font-size: 22px; color: var(--red); width: 36px; height: 40px; }
+  label.f { display: block; margin: 14px 0 6px; font-weight: 600; }
+  .inp { width: 100%; padding: 12px; border: 1px solid var(--sand); border-radius: 12px; background: var(--card); font-size: 17px; }
+  .two { display: flex; gap: 8px; }
+  .two > * { flex: 1; }
+  .pick { max-height: 40vh; overflow: auto; border: 1px solid var(--sand); border-radius: 12px; background: var(--card); margin-top: 8px; }
+  .pick button { display: flex; width: 100%; justify-content: space-between; border: 0; border-top: 1px solid var(--tint); background: none; padding: 12px; text-align: left; font-size: 17px; }
+  .pick .sec { padding: 8px 12px 4px; font-size: 13px; color: var(--olive); font-weight: 700; }
+  .total { display: flex; justify-content: space-between; font-size: 22px; font-weight: 800; margin: 14px 0 4px; }
+  .seg { display: flex; gap: 8px; margin-top: 6px; }
+  .seg button { flex: 1; border: 1px solid var(--sand); background: var(--card); border-radius: 12px; padding: 12px; font-size: 16px; }
+  .seg button[aria-pressed="true"] { background: var(--teak); color: #fff; border-color: var(--teak); }
+
+  /* login */
+  .login { max-width: 420px; margin: 0 auto; padding: calc(40px + env(safe-area-inset-top)) 20px; text-align: center; }
+  .login h1 { color: var(--teak); font-size: 30px; margin: 10px 0 4px; }
+  .who { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 22px 0; }
+  .who button { border: 1px solid var(--sand); background: var(--card); border-radius: 14px; padding: 18px 10px; font-size: 20px; font-weight: 700; }
+  .who button[aria-pressed="true"] { background: var(--teak); color: #fff; border-color: var(--teak); }
+  .pin { font-size: 28px; letter-spacing: .4em; text-align: center; }
+  .err { color: var(--red); min-height: 24px; margin: 10px 0; }
+  .tip { background: var(--card); border: 1px solid var(--sand); border-radius: 14px; padding: 14px; text-align: left; margin-top: 16px; font-size: 16px; }
+  .toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--paper); border-radius: 99px; padding: 10px 18px; font-size: 16px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <svg width="64" height="64" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 29V14a8 8 0 0 1 16 0v15" fill="none" stroke="#5C3A28" stroke-width="2.6" stroke-linecap="round"/></svg>
+  <h1>रसोई</h1>
+  <div class="en">Hari Om Niwas Kitchen</div>
+  <div class="who" id="who-pick">
+    <button data-who="mom">मम्मी<div class="en">Mom</div></button>
+    <button data-who="dad">पापा<div class="en">Dad</div></button>
+    <button data-who="ajay">अजय<div class="en">Ajay</div></button>
+    <button data-who="hon">HON फ़ोन<div class="en">HON phone</div></button>
+  </div>
+  <input id="pin" class="inp pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN">
+  <div class="err" id="login-err"></div>
+  <button class="btn" id="login-go" style="width:100%">शुरू करें<span class="en">Start</span></button>
+  <div class="tip" id="install-tip" hidden></div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>रसोई <span class="en">Kitchen</span></h1>
+    <button class="chip" id="alerts-chip">🔔 …</button>
+  </header>
+  <main>
+    <section id="tab-orders"></section>
+    <section id="tab-stays" hidden></section>
+    <section id="tab-menu" hidden></section>
+    <section id="tab-me" hidden></section>
+  </main>
+  <nav>
+    <button data-tab="orders" aria-current="true">ऑर्डर<span id="badge"></span></button>
+    <button data-tab="stays">बिल</button>
+    <button data-tab="menu">मेन्यू</button>
+    <button data-tab="me">सेटिंग</button>
+  </nav>
+</div>
+
+<div class="sheet" id="sheet" hidden><div class="panel" id="panel"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  var API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : 'https://hon-kitchen.panwarajay149.workers.dev';
+  var WHO_HI = { mom: 'मम्मी', dad: 'पापा', ajay: 'अजय', hon: 'HON फ़ोन', guest: 'मेहमान' };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var rs = function (n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); };
+  var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del: function (k) { try { localStorage.removeItem(k); } catch (e) {} } };
+  var token = store.get('hon-kitchen-token'), me = store.get('hon-kitchen-who');
+  var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', skew: 0 };
+
+  // ---------- time, in IST, said simply ----------
+  var IST = 330 * 60000;
+  function parts(ms) { var d = new Date(ms + IST); return { y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), m: d.getUTCMinutes(), key: d.toISOString().slice(0, 10) }; }
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function nowMs() { return Date.now() + state.skew; }
+  function dayWord(ms) {
+    var k = parts(ms).key, t = parts(nowMs()).key;
+    if (k === t) return 'आज';
+    if (k === parts(nowMs() + 864e5).key) return 'कल';
+    if (k === parts(nowMs() - 864e5).key) return 'कल (बीता)';
+    var p = parts(ms); return p.d + ' ' + MONTHS[p.mo];
+  }
+  function clock(ms) { var p = parts(ms), part = p.h < 4 ? 'रात' : p.h < 12 ? 'सुबह' : p.h < 16 ? 'दोपहर' : p.h < 20 ? 'शाम' : 'रात'; return part + ' ' + ((p.h % 12) || 12) + ':' + (p.m < 10 ? '0' : '') + p.m; }
+  function clockEn(ms) { var p = parts(ms); return ((p.h % 12) || 12) + ':' + (p.m < 10 ? '0' : '') + p.m + (p.h < 12 ? ' am' : ' pm'); }
+  function rel(ms) {
+    var d = Math.round((ms - nowMs()) / 60000), a = Math.abs(d);
+    var s = a < 60 ? a + ' मिनट' : Math.floor(a / 60) + ' घंटे' + (a % 60 ? ' ' + (a % 60) + ' मिनट' : '');
+    if (a <= 2) return { t: 'अभी', late: false };
+    return d > 0 ? { t: s + ' में', late: false } : { t: s + ' देर हो गई', late: true };
+  }
+  function dateRange(a, b) { var A = new Date(a + 'T00:00:00Z'), B = new Date(b + 'T00:00:00Z'); return A.getUTCDate() + ' ' + MONTHS[A.getUTCMonth()] + ' – ' + B.getUTCDate() + ' ' + MONTHS[B.getUTCMonth()]; }
+
+  // ---------- network ----------
+  function api(path, opt) {
+    opt = opt || {};
+    return fetch(API + path, {
+      method: opt.method || 'GET',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+      body: opt.body ? JSON.stringify(opt.body) : undefined,
+      cache: 'no-store',
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { logout(); throw new Error('login'); }
+        if (!r.ok) throw new Error(j.error || 'गड़बड़ हुई — try again');
+        return j;
+      });
+    });
+  }
+  var toastT;
+  function say(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove('show'); }, 2200); }
+  function fail(e) { if (e && e.message !== 'login') say(e.message || 'नेटवर्क नहीं — no network'); }
+
+  // ---------- login ----------
+  var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  function showLogin() {
+    $('#app').hidden = true; $('#login').hidden = false;
+    if (!standalone) {
+      var tip = $('#install-tip'); tip.hidden = false;
+      tip.innerHTML = isIOS
+        ? '<b>पहले ऐप जोड़ें · Install first</b><br>Safari में नीचे <b>Share ⬆︎</b> → <b>Add to Home Screen</b>. फिर होम स्क्रीन पर <b>HON Kitchen</b> खोलें। (Alerts on iPhone only work from the home-screen app.)'
+        : '<b>ऐप जोड़ें · Install</b><br>Chrome में ⋮ मेन्यू → <b>Add to Home screen / Install app</b>. फिर होम स्क्रीन से <b>HON Kitchen</b> खोलें।';
+    }
+  }
+  var pickWho = null;
+  $('#who-pick').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-who]'); if (!b) return;
+    pickWho = b.getAttribute('data-who');
+    Array.prototype.forEach.call(document.querySelectorAll('#who-pick button'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    $('#pin').focus();
+  });
+  function doLogin() {
+    var pin = $('#pin').value.trim();
+    if (!pickWho) return ($('#login-err').textContent = 'पहले नाम चुनें — pick who you are');
+    if (!pin) return ($('#login-err').textContent = 'PIN डालें');
+    $('#login-go').disabled = true; $('#login-err').textContent = '';
+    api('/api/login', { method: 'POST', body: { pin: pin, who: pickWho } }).then(function (j) {
+      token = j.token; me = j.who; store.set('hon-kitchen-token', token); store.set('hon-kitchen-who', me);
+      $('#pin').value = ''; start();
+    }).catch(function (e) { $('#login-err').textContent = e.message; }).then(function () { $('#login-go').disabled = false; });
+  }
+  $('#login-go').addEventListener('click', doLogin);
+  $('#pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+  function logout() {
+    var t = token;
+    if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return;
+      fetch(API + '/api/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(function () {});
+      sub.unsubscribe();
+    }).catch(function () {});
+    token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
+  }
+
+  // ---------- alerts (push) ----------
+  var swReg = null;
+  function b64ToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+  function myEndpoint() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return Promise.resolve(null);
+    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) { return s ? s.endpoint : null; }, function () { return null; });
+  }
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function alertState() {
+    if (!pushSupported()) return Promise.resolve(isIOS && !standalone ? 'install' : 'unsupported');
+    if (Notification.permission === 'denied') return Promise.resolve('denied');
+    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) { return s ? 'on' : 'off'; });
+  }
+  function paintChip() {
+    alertState().then(function (st) {
+      var c = $('#alerts-chip');
+      c.classList.toggle('off', st !== 'on');
+      c.textContent = st === 'on' ? '🔔 अलर्ट चालू' : st === 'denied' ? '🔕 अलर्ट बंद (सेटिंग)' : st === 'install' ? '🔕 पहले ऐप जोड़ें' : st === 'unsupported' ? '🔕 अलर्ट नहीं चलेगा' : '🔕 अलर्ट चालू करें';
+      c.dataset.state = st;
+    });
+  }
+  function turnOnAlerts() {
+    if (!pushSupported()) { tab('me'); return say(isIOS ? 'पहले Add to Home Screen करें' : 'यह ब्राउज़र अलर्ट नहीं देता'); }
+    return Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') throw new Error('अलर्ट की अनुमति नहीं मिली — allow notifications in phone settings');
+      return Promise.all([navigator.serviceWorker.ready, api('/api/vapid')]);
+    }).then(function (a) {
+      var reg = a[0], key = a[1].key;
+      return reg.pushManager.getSubscription().then(function (old) {
+        if (old && store.get('hon-kitchen-vapid') === key) return old;
+        return (old ? old.unsubscribe() : Promise.resolve()).then(function () {
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+        }).then(function (sub) { store.set('hon-kitchen-vapid', key); return sub; });
+      });
+    }).then(function (sub) {
+      return api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+    }).then(function () { say('🔔 अलर्ट चालू — alerts on'); paintChip(); })
+      .catch(function (e) { fail(e); paintChip(); });
+  }
+  $('#alerts-chip').addEventListener('click', function () {
+    var st = this.dataset.state;
+    if (st === 'on') return tab('me');
+    if (st === 'off') return turnOnAlerts();
+    tab('me');
+  });
+
+  // ---------- tabs ----------
+  function tab(name) {
+    state.tab = name;
+    ['orders', 'stays', 'menu', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
+    Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
+    if (name === 'stays') loadStays();
+    if (name === 'menu') loadMenu();
+    if (name === 'me') paintMe();
+    window.scrollTo(0, 0);
+  }
+  $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
+
+  // ---------- orders ----------
+  function itemsHtml(items) {
+    return '<ul class="items">' + items.map(function (i) {
+      return '<li><span class="q">' + i.qty + ' ×</span><span class="n">' + esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '') + '</span><span class="p">' + rs(i.qty * i.price) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+  function whenHtml(o) {
+    var r = rel(o.serveAt);
+    var main = o.whenKind === 'now' && o.status === 'new' ? 'अभी चाहिए' : dayWord(o.serveAt) + ' · ' + clock(o.serveAt) + ' बजे';
+    var sub = o.status === 'served' ? '✓ परोस दिया · ' + clock(o.servedAt) + ' · ' + (WHO_HI[o.servedBy] || '') : o.status === 'cancelled' ? '✕ रद्द — cancelled' : r.t;
+    return '<div class="when">' + main + '<span class="rel' + (r.late && o.status !== 'served' && o.status !== 'cancelled' ? ' late' : '') + '">' + sub + '</span></div>';
+  }
+  function orderCard(o) {
+    var cls = o.status === 'new' ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
+    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : 'बुकिंग नहीं मिली', o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', 'आया ' + clockEn(o.created), o.by !== 'guest' ? 'जोड़ा: ' + WHO_HI[o.by] : '', o.ackBy && o.status === 'ack' ? '✓ ' + WHO_HI[o.ackBy] + ' ने देखा' : ''].filter(Boolean).join(' · ');
+    var btns = '';
+    if (o.status === 'new') btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">ठीक है, देख लिया ✓<span class="en">Got it</span></button>';
+    else if (o.status === 'ack') btns = '<button class="btn ok" data-act="served" data-id="' + o.id + '">परोस दिया ✓<span class="en">Served</span></button>';
+    else btns = '<button class="btn ghost small" data-act="reopen" data-id="' + o.id + '">वापस खोलें <span class="en">Reopen</span></button>';
+    return '<div class="' + cls + '" id="o' + o.id + '">' + whenHtml(o) +
+      (o.tooSoon && o.status !== 'served' ? '<div class="warn">⚠︎ इसमें समय लगता है (1–2 घंटे) — मेहमान को समय बता दें</div>' : '') +
+      itemsHtml(o.items) +
+      (o.note ? '<div class="note">' + esc(o.noteHi || o.note) + (o.noteHi ? '<span class="en">' + esc(o.note) + '</span>' : '') + '</div>' : '') +
+      '<div class="total"><span>कुल <span class="en">Total</span></span><span>' + rs(o.total) + '</span></div>' +
+      '<div class="meta">' + meta + '</div>' +
+      '<div class="row">' + btns + (o.status !== 'cancelled' ? '<button class="btn ghost" data-act="edit" data-id="' + o.id + '">बदलें<span class="en">Edit</span></button>' : '') + '</div></div>';
+  }
+  function paintOrders() {
+    var list = state.orders.slice();
+    var news = list.filter(function (o) { return o.status === 'new'; }).sort(function (a, b) { return a.created - b.created; });
+    var todo = list.filter(function (o) { return o.status === 'ack'; }).sort(function (a, b) { return a.serveAt - b.serveAt; });
+    var done = list.filter(function (o) { return o.status === 'served' || o.status === 'cancelled'; }).sort(function (a, b) { return (b.servedAt || b.created) - (a.servedAt || a.created); });
+    var h = '';
+    if (news.length) h += '<h2>🔔 नया — NEW</h2>' + news.map(orderCard).join('');
+    if (todo.length) h += '<h2>🍳 बनाना है — TO MAKE</h2>' + todo.map(orderCard).join('');
+    if (!news.length && !todo.length) h += '<div class="empty">अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span></div>';
+    if (done.length) h += '<details><summary><h2>✓ हो गया (36 घंटे) — DONE · ' + done.length + '</h2></summary>' + done.map(orderCard).join('') + '</details>';
+    $('#tab-orders').innerHTML = h;
+    $('#badge').innerHTML = news.length ? '<span class="badge">' + news.length + '</span>' : '';
+    document.title = (news.length ? '(' + news.length + ') ' : '') + 'HON Kitchen · रसोई';
+    if (location.hash && /^#o\d+$/.test(location.hash)) { var el = $(location.hash); if (el) { el.scrollIntoView({ block: 'center' }); history.replaceState(null, '', location.pathname); } }
+  }
+  function loadOrders() {
+    return api('/api/orders').then(function (j) { state.skew = j.now - Date.now(); state.orders = j.orders; state.off = j.off; paintOrders(); }).catch(fail);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    var id = +b.getAttribute('data-id'), act = b.getAttribute('data-act');
+    if (act === 'edit') return openEditor(state.orders.find(function (o) { return o.id === id; }) || state.billOrders[id]);
+    b.disabled = true;
+    myEndpoint().then(function (ep) { return api('/api/orders/' + id + '/' + act, { method: 'POST', body: { endpoint: ep } }); }).then(function (o) {
+      replaceOrder(o);
+      say(act === 'ack' ? '✓ ठीक है' : act === 'served' ? '✓ परोस दिया' : '✓');
+    }).catch(fail).then(function () { b.disabled = false; });
+  });
+  function replaceOrder(o) {
+    var i = state.orders.findIndex(function (x) { return x.id === o.id; });
+    if (i >= 0) state.orders[i] = o; else state.orders.push(o);
+    paintOrders();
+    if (state.tab === 'stays') loadStays();
+  }
+
+  // ---------- editor: change an order, or add to a stay ----------
+  var ed = null;
+  function menuFlat() { var out = []; state.menu.forEach(function (s) { s.items.forEach(function (i) { out.push(i); }); }); return out; }
+  function ensureMenu() { return state.menu.length ? Promise.resolve() : api('/api/menu').then(function (j) { state.menu = j.sections; }); }
+  function openEditor(o, stay) {
+    ensureMenu().then(function () {
+      ed = o ? { timeTouched: false, id: o.id, items: o.items.map(function (i) { return Object.assign({}, i); }), serveAt: o.serveAt, note: o.note || '', status: o.status }
+             : { id: null, stay: stay, items: [], serveAt: nowMs(), note: '', served: true };
+      paintEditor(); $('#sheet').hidden = false;
+    }).catch(fail);
+  }
+  function closeEditor() { $('#sheet').hidden = true; ed = null; }
+  $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') closeEditor(); });
+  function edTotal() { return ed.items.reduce(function (n, i) { return n + i.qty * i.price; }, 0); }
+  function timeVal(ms) { var p = parts(ms); return (p.h < 10 ? '0' : '') + p.h + ':' + (p.m < 10 ? '0' : '') + p.m; }
+  function paintEditor() {
+    var dayK = parts(ed.serveAt).key, today = parts(nowMs()).key, tmr = parts(nowMs() + 864e5).key;
+    var h = '<h3>' + (ed.id ? 'ऑर्डर #' + ed.id + ' बदलें <span class="en">Edit order</span>' : 'आइटम जोड़ें <span class="en">Add to ' + esc(ed.stay.src || 'stay') + '</span>') + '</h3>';
+    h += ed.items.map(function (i, n) {
+      return '<div class="ed"><div class="n">' + esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '') + '</div>' +
+        '<span class="en">₹</span><input class="price" inputmode="numeric" data-price="' + n + '" value="' + i.price + '" aria-label="Price for one">' +
+        '<div class="step"><button data-q="' + n + '" data-d="-1" aria-label="एक कम">−</button><span>' + i.qty + '</span><button data-q="' + n + '" data-d="1" aria-label="एक और">+</button></div>' +
+        '<button class="x" data-rm="' + n + '" aria-label="हटाएं">✕</button></div>';
+    }).join('') || '<div class="empty" style="padding:16px">कुछ नहीं — add an item below</div>';
+    h += '<div class="total"><span>कुल <span class="en">Total</span></span><span>' + rs(edTotal()) + '</span></div>';
+    h += '<button class="btn ghost" id="ed-add" style="width:100%">+ मेन्यू से जोड़ें <span class="en">Add from menu</span></button><div id="ed-pick"></div>';
+    h += '<label class="f">अपना आइटम <span class="en">Something not on the menu</span></label><div class="two"><input class="inp" id="ed-cname" placeholder="जैसे: अदरक चाय"><input class="inp" id="ed-cprice" inputmode="numeric" placeholder="₹" style="max-width:90px"><button class="btn ghost small" id="ed-cadd">+</button></div>';
+    h += '<label class="f">कब परोसना है <span class="en">Serve at</span></label><div class="seg" id="ed-day"><button data-day="' + today + '" aria-pressed="' + (dayK === today) + '">आज</button><button data-day="' + tmr + '" aria-pressed="' + (dayK === tmr) + '">कल</button></div>' +
+      '<input class="inp" type="time" id="ed-time" value="' + timeVal(ed.serveAt) + '" style="margin-top:8px">';
+    h += '<label class="f">नोट <span class="en">Note</span></label><textarea class="inp" id="ed-note" rows="2">' + esc(ed.note) + '</textarea>';
+    if (!ed.id) h += '<label class="f">अभी की स्थिति <span class="en">Status</span></label><div class="seg" id="ed-served"><button data-s="1" aria-pressed="' + !!ed.served + '">दे दिया <span class="en">Already served</span></button><button data-s="0" aria-pressed="' + !ed.served + '">बनाना है <span class="en">To make</span></button></div>';
+    h += '<div class="row"><button class="btn" id="ed-save">सेव करें<span class="en">Save</span></button><button class="btn ghost" id="ed-close">बंद<span class="en">Close</span></button></div>';
+    if (ed.id && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" id="ed-cancel" style="flex:1;color:var(--red)">ऑर्डर रद्द करें — Cancel order</button></div>';
+    $('#panel').innerHTML = h;
+  }
+  function readTime() {
+    var day = ($('#ed-day [aria-pressed="true"]') || {}).getAttribute ? $('#ed-day [aria-pressed="true"]').getAttribute('data-day') : parts(ed.serveAt).key;
+    var t = ($('#ed-time').value || timeVal(ed.serveAt)).split(':');
+    ed.serveAt = Date.parse(day + 'T00:00:00Z') - IST + (+t[0] * 60 + +t[1]) * 60000;
+  }
+  function keepFields() { if (!$('#ed-time')) return; if (ed.timeTouched || !ed.id) readTime(); ed.note = $('#ed-note').value; }
+  $('#panel').addEventListener('click', function (e) {
+    var t = e.target, b;
+    if ((b = t.closest('[data-q]'))) { keepFields(); var i = ed.items[+b.getAttribute('data-q')]; i.qty = Math.max(1, Math.min(99, i.qty + +b.getAttribute('data-d'))); return paintEditor(); }
+    if ((b = t.closest('[data-rm]'))) { keepFields(); ed.items.splice(+b.getAttribute('data-rm'), 1); return paintEditor(); }
+    if ((b = t.closest('[data-day]'))) { ed.timeTouched = true; Array.prototype.forEach.call(document.querySelectorAll('#ed-day button'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); return; }
+    if ((b = t.closest('[data-s]'))) { ed.served = b.getAttribute('data-s') === '1'; Array.prototype.forEach.call(document.querySelectorAll('#ed-served button'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); return; }
+    if ((b = t.closest('[data-menu]'))) {
+      keepFields();
+      var m = menuFlat()[+b.getAttribute('data-menu')], have = ed.items.find(function (x) { return x.name === m.name; });
+      if (have) have.qty++; else ed.items.push({ name: m.name, hi: m.hi, qty: 1, price: m.price });
+      return paintEditor();
+    }
+    if (t.id === 'ed-add') {
+      var n = 0;
+      $('#ed-pick').innerHTML = '<div class="pick">' + state.menu.map(function (s) {
+        return '<div class="sec">' + esc(s.t) + '</div>' + s.items.map(function (i) { return '<button data-menu="' + (n++) + '"><span>' + esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span></span><span>' + rs(i.price) + '</span></button>'; }).join('');
+      }).join('') + '</div>';
+      return;
+    }
+    if (t.id === 'ed-cadd') {
+      var name = $('#ed-cname').value.trim(), price = Math.round(+$('#ed-cprice').value);
+      if (!name || !(price >= 0)) return say('नाम और दाम डालें — name and price');
+      keepFields(); ed.items.push({ name: name, hi: name, qty: 1, price: price }); return paintEditor();
+    }
+    if (t.closest('#ed-close')) return closeEditor();
+    if (t.closest('#ed-cancel')) {
+      if (!window.confirm('ऑर्डर #' + ed.id + ' रद्द करें? Cancel this order?')) return;
+      return api('/api/orders/' + ed.id + '/cancel', { method: 'POST' }).then(function (o) { closeEditor(); replaceOrder(o); say('रद्द — cancelled'); }).catch(fail);
+    }
+    if (t.closest('#ed-save')) {
+      keepFields();
+      if (!ed.items.length) return say('कम से कम एक आइटम — at least one item');
+      var sb = t.closest('#ed-save'); sb.disabled = true;
+      var req = ed.id
+        ? api('/api/orders/' + ed.id, { method: 'PUT', body: { items: ed.items, serveAt: ed.timeTouched ? ed.serveAt : null, note: ed.note } })
+        : api('/api/staff-order', { method: 'POST', body: { stayUid: ed.stay.uid.indexOf('none-') === 0 ? null : ed.stay.uid, noStay: ed.stay.uid.indexOf('none-') === 0, items: ed.items, serveAt: ed.serveAt, note: ed.note, served: ed.served } });
+      return req.then(function (o) { closeEditor(); replaceOrder(o); say('✓ सेव हो गया — saved'); }).catch(function (e) { sb.disabled = false; fail(e); });
+    }
+  });
+  $('#panel').addEventListener('input', function (e) { if (e.target.id === 'ed-time' && ed) ed.timeTouched = true; });
+  $('#panel').addEventListener('change', function (e) {
+    var p = e.target.getAttribute && e.target.getAttribute('data-price');
+    if (p != null) { keepFields(); var v = Math.round(+e.target.value); ed.items[+p].price = v >= 0 ? v : ed.items[+p].price; paintEditor(); }
+  });
+
+  // ---------- stays & bills ----------
+  state.billOrders = {};
+  function loadStays() {
+    return api('/api/stays').then(function (j) { state.stays = j.stays; paintStays(); }).catch(fail);
+  }
+  function paintStays() {
+    state.billOrders = {};
+    var h = '';
+    state.stays.forEach(function (s, idx) {
+      if (!s.orders.length && !s.current) return;
+      s.orders.forEach(function (o) { state.billOrders[o.id] = o; });
+      var rows = s.orders.map(function (o) {
+        return '<tr class="bx" data-act="edit" data-id="' + o.id + '"><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(i.hi); }).join(', ') +
+          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? ' · नया' : ' · बनाना है') + (o.by !== 'guest' ? ' · ' + WHO_HI[o.by] : '') + '</div></td><td>' + rs(o.total) + '</td></tr>';
+      }).join('');
+      var head = '<div class="top"><div><span class="src">' + esc(s.src || 'बिना बुकिंग') + '</span>' + (s.current ? '<span class="tag now">अभी यहाँ</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? 'कैश' : 'पेड') + ' ' + rs(s.paid.amount) + '</span>' : '') +
+        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + ' ऑर्डर</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + ' बाकी</div>' : '') + '</div></div>';
+      var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">अभी कोई ऑर्डर नहीं</div>') +
+        '<div class="row"><button class="btn ghost small" data-add="' + idx + '" style="flex:1">+ आइटम जोड़ें <span class="en">Add</span></button>' +
+        (s.total ? (s.paid ? '<button class="btn ghost small" data-unpaid="' + idx + '">पेमेंट हटाएं</button>' : '<button class="btn ok small" data-paid="' + idx + '" style="flex:1">पैसे मिल गए <span class="en">Paid</span></button>') : '') + '</div>';
+      h += s.current || idx < 1
+        ? '<div class="card stay">' + head + body + '</div>'
+        : '<details class="card stay"><summary>' + head + '</summary>' + body + '</details>';
+    });
+    $('#tab-stays').innerHTML = '<h2>बिल — FOOD BILL PER STAY</h2>' + (h || '<div class="empty">कोई स्टे नहीं</div>');
+  }
+  $('#tab-stays').addEventListener('click', function (e) {
+    var b;
+    if ((b = e.target.closest('[data-add]'))) return openEditor(null, state.stays[+b.getAttribute('data-add')]);
+    if ((b = e.target.closest('[data-paid]'))) {
+      var s = state.stays[+b.getAttribute('data-paid')];
+      $('#panel').innerHTML = '<h3>पैसे मिल गए · ' + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + '</div>' +
+        '<label class="f">कितने मिले <span class="en">Amount</span></label><input class="inp" id="pd-amt" inputmode="numeric" value="' + s.total + '">' +
+        '<div class="row"><button class="btn ok" data-pay="upi">UPI</button><button class="btn ok" data-pay="cash">कैश</button><button class="btn ghost" id="ed-close">बंद</button></div>';
+      $('#sheet').hidden = false;
+      $('#panel').onclick = function (ev) {
+        var p = ev.target.closest('[data-pay]'); if (!p) return;
+        api('/api/stays/paid', { method: 'POST', body: { stayUid: s.uid, method: p.getAttribute('data-pay'), amount: +$('#pd-amt').value } })
+          .then(function () { $('#panel').onclick = null; closeEditor(); loadStays(); say('✓'); }).catch(fail);
+      };
+      return;
+    }
+    if ((b = e.target.closest('[data-unpaid]'))) {
+      var u = state.stays[+b.getAttribute('data-unpaid')];
+      if (!window.confirm('पेमेंट हटाएं?')) return;
+      api('/api/stays/paid', { method: 'POST', body: { stayUid: u.uid, undo: true } }).then(loadStays).catch(fail);
+    }
+  });
+  // the paid sheet sets its own onclick; clear it whenever the editor opens
+  var _open = openEditor; openEditor = function (o, s) { $('#panel').onclick = null; _open(o, s); };
+
+  // ---------- menu: what we can't make today ----------
+  function loadMenu() {
+    return api('/api/menu').then(function (j) { state.menu = j.sections; paintMenu(); }).catch(fail);
+  }
+  function paintMenu() {
+    $('#tab-menu').innerHTML = '<h2>आज क्या नहीं बन सकता — NOT AVAILABLE TODAY</h2><div class="meta" style="margin:0 4px 10px">जो बंद करेंगे, मेहमान उसे ऑर्डर नहीं कर पाएंगे।</div>' +
+      state.menu.map(function (s) {
+        return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
+          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span></div><button class="switch" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? 'आज नहीं ✕' : 'मिलता है ✓') + '</button></div>';
+        }).join('') + '</div>';
+      }).join('');
+  }
+  $('#tab-menu').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-off]'); if (!b) return;
+    b.disabled = true;
+    api('/api/menu/off', { method: 'POST', body: { name: b.getAttribute('data-off'), off: b.getAttribute('data-v') === '1' } }).then(loadMenu).catch(fail);
+  });
+
+  // ---------- me / settings ----------
+  function paintMe() {
+    alertState().then(function (st) {
+      var how = st === 'install' ? (isIOS ? 'iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।' : 'Chrome ⋮ → <b>Install app</b>.')
+        : st === 'denied' ? 'फ़ोन की Settings → Notifications → HON Kitchen → Allow. (Blocked in phone settings.)'
+        : st === 'unsupported' ? 'यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।' : '';
+      $('#tab-me').innerHTML = '<div class="card"><b>' + esc(WHO_HI[me] || me) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>' +
+        '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">टेस्ट अलर्ट भेजें<span class="en">Send a test alert to all phones</span></button>'
+          : st === 'off' ? '<button class="btn go" id="me-on">अलर्ट चालू करें<span class="en">Turn on alerts</span></button>' : '') + '</div>' +
+        (how ? '<div class="tip">' + how + '</div>' : '') + '<div class="meta" id="me-subs"></div></div>' +
+        '<div class="card"><button class="btn ghost small" id="me-out">लॉग आउट <span class="en">Sign out</span></button></div>';
+      api('/api/subs').then(function (j) {
+        var by = {}; j.subs.forEach(function (s) { by[s.who] = (by[s.who] || 0) + 1; });
+        $('#me-subs').textContent = 'अलर्ट वाले फ़ोन: ' + (Object.keys(by).map(function (w) { return WHO_HI[w] + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || 'कोई नहीं');
+      }).catch(function () {});
+    });
+  }
+  $('#tab-me').addEventListener('click', function (e) {
+    if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
+    if (e.target.closest('#me-test')) return api('/api/test-push', { method: 'POST' }).then(function (j) { say('भेजा — sent to ' + j.sent + ' phone(s)'); }).catch(fail);
+    if (e.target.closest('#me-out')) { if (window.confirm('लॉग आउट?')) logout(); }
+  });
+
+  // ---------- start ----------
+  var poll, tickT;
+  function start() {
+    $('#login').hidden = true; $('#app').hidden = false;
+    paintChip(); loadOrders(); ensureMenu().catch(function () {});
+    clearInterval(poll);
+    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); } }, 15000);
+    clearInterval(tickT);
+    tickT = setInterval(function () { if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); } });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/kitchen/sw.js', { scope: '/kitchen/' }).then(function (r) { swReg = r; r.update(); }).catch(function () {});
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (!e.data) return;
+      if (e.data.type === 'open' && e.data.url) { location.hash = e.data.url.split('#')[1] || ''; tab('orders'); }
+      if (token) loadOrders();
+    });
+  }
+  if (token) start(); else showLogin();
+})();
+</script>
+</body>
+</html>

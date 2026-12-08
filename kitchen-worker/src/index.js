@@ -1,0 +1,473 @@
+// Hari Om Niwas — kitchen orders
+//
+// Guests order from hariomniwas.in/stay. The order lands here, and every family phone that turned
+// on alerts in the kitchen app (hariomniwas.in/kitchen) is pinged. The ping repeats every 2 minutes
+// until someone taps "Got it". Orders can be edited, items added to a stay, and the stay's food bill
+// read at checkout.
+//
+// Guest routes (no login; the order must carry the room-tag key the /stay page already has):
+//   GET  /api/menu                    menu with today's "not available" marks
+//   POST /api/order                   { items:[{name, qty}], when, time, note, room, k }
+//   GET  /api/order/:id?t=token       the guest's own order status
+// Family routes (Authorization: Bearer <token from /api/login>):
+//   POST /api/login                   { pin, who } -> { token }
+//   GET  /api/vapid                   public key for turning on alerts
+//   POST /api/subscribe | /api/unsubscribe | /api/test-push
+//   GET  /api/orders                  open orders + the last 36 hours
+//   POST /api/orders/:id/(ack|served|cancel|reopen)
+//   PUT  /api/orders/:id              { items, serveAt, note } edit; total is worked out again
+//   POST /api/staff-order             { stayUid, items, serveAt, note, served } add to a stay
+//   GET  /api/stays                   stays with their orders, totals and paid status
+//   POST /api/stays/paid              { stayUid, method, amount } / { stayUid, undo:true }
+//   POST /api/menu/off                { name, off }
+//
+// Secrets: KITCHEN_PIN (Ajay sets it: npx wrangler secret put KITCHEN_PIN).
+// The push (VAPID) key pair is made by the Worker on first use and kept in D1.
+
+import { MENU, SECTIONS } from './menu.js';
+import { vapidKeys, sendPush } from './push.js';
+
+const WHO = { mom: 'Mom', dad: 'Dad', ajay: 'Ajay', hon: 'HON phone' };
+const WHO_HI = { mom: 'मम्मी', dad: 'पापा', ajay: 'अजय', hon: 'HON फ़ोन', guest: 'मेहमान' };
+const ORIGINS = ['https://hariomniwas.in', 'https://www.hariomniwas.in'];
+const IST = 330 * 60e3;
+const MIN = 60e3, HOUR = 36e5;
+const REPEAT_EVERY = 2 * MIN, MAX_ALERTS = 20, REMIND_BEFORE = 30 * MIN;
+const BREAKFAST_HOUR = 9;
+
+// ---------- small helpers ----------
+const now = () => Date.now();
+function cors(req) {
+  const o = req.headers.get('Origin') || '';
+  const ok = ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+  return {
+    'Access-Control-Allow-Origin': ok ? o : ORIGINS[0],
+    'Access-Control-Allow-Methods': 'GET, POST, PUT',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+function json(req, status, body) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(req) } });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hmacHex(secret, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+  return [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function sha(text) { return (await hmacHex('hon-kitchen', text)).slice(0, 24); }
+function same(a, b) {   // constant-time string compare
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const randomToken = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim().slice(0, n);
+
+// IST calendar helpers (Workers run in UTC)
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istHour = (ms) => new Date(ms + IST).getUTCHours();
+const istAt = (date, h, m) => Date.parse(date + 'T00:00:00Z') - IST + (h * 60 + (m || 0)) * MIN;   // 'YYYY-MM-DD' h:m IST -> ms
+
+// "7:40 बजे शाम" (+ "कल" when it is tomorrow) for the Hindi push text
+function hiTime(ms, ref) {
+  const d = new Date(ms + IST), h = d.getUTCHours(), m = d.getUTCMinutes();
+  const part = h < 4 ? 'रात' : h < 12 ? 'सुबह' : h < 16 ? 'दोपहर' : h < 20 ? 'शाम' : 'रात';
+  const dd = istDate(ms), today = istDate(ref || now());
+  const day = dd === today ? '' : dd === istDate((ref || now()) + 24 * HOUR) ? 'कल ' : dd + ' ';
+  return day + part + ' ' + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' बजे';
+}
+
+// ---------- auth ----------
+async function tokenFor(env, who) { return who + '.' + (await hmacHex(env.KITCHEN_PIN, 'staff:' + who)).slice(0, 32); }
+async function staff(req, env) {
+  const t = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  const who = t.split('.')[0];
+  if (!env.KITCHEN_PIN || !WHO[who]) return null;
+  return same(t, await tokenFor(env, who)) ? who : null;
+}
+
+// ---------- the calendar: which stay is this? ----------
+let calCache = { at: 0, data: null };
+async function calendar(env) {
+  if (calCache.data && now() - calCache.at < 5 * MIN) return calCache.data;
+  for (let i = 0; i < 2 && !(calCache.data && now() - calCache.at < 5 * MIN); i++) {
+    try {
+      const r = await fetch(env.SITE + '/dashboard/calendar.json?v=' + Math.floor(now() / MIN) + i, { cf: { cacheTtl: 60 } });
+      if (r.ok) calCache = { at: now(), data: await r.json() };
+    } catch (e) { /* try once more, then keep the old copy */ }
+  }
+  return calCache.data || { bookings: [] };
+}
+// Same rule as the /stay gate: every platform entry up to 30 nights, and direct bookings.
+const isStay = (b) => b.nights <= 30 && (b.source !== 'manual' || b.kind === 'direct');
+async function stayAt(env, ms) {
+  const cal = await calendar(env), day = istDate(ms);
+  // In-house from check-in day through checkout day (covers late checkouts).
+  const here = (cal.bookings || []).filter((b) => isStay(b) && b.start <= day && day <= b.end);
+  if (here.length < 2) return here[0] || null;
+  // Changeover day, same rule as the /stay gate: before noon it is the leaving guest's, after noon the arriving guest's.
+  const beforeNoon = ms < istAt(day, 12);
+  const pick = here.filter((b) => (beforeNoon ? b.start < day : b.end > day));
+  const list = pick.length ? pick : here;
+  return list.reduce((a, b) => (b.start > a.start ? b : a));
+}
+
+// ---------- room-tag key (same key that unlocks Wi-Fi on /stay) ----------
+async function keyOk(env, k) {
+  if (!k || k.length > 200) return false;
+  const h = await sha('k:' + k);
+  const row = await env.DB.prepare("SELECT v FROM kv WHERE k = 'roomkey'").first();
+  if (row && row.v === h) return true;
+  if (env.DEV_ROOM_KEY) return same(k, env.DEV_ROOM_KEY);
+  try {
+    const r = await env.SYNC.fetch('https://hon-sync-timer/wifi?k=' + encodeURIComponent(k));
+    if (r.status !== 200) return false;
+  } catch (e) { return false; }
+  await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('roomkey', ?)").bind(h).run();
+  return true;
+}
+
+// ---------- menu & items ----------
+async function offList(env) {
+  const row = await env.DB.prepare("SELECT v FROM kv WHERE k = 'off'").first();
+  return row ? JSON.parse(row.v) : [];
+}
+// Guest items: names must be on the menu; the price always comes from the menu.
+function guestItems(list, off) {
+  if (!Array.isArray(list) || !list.length || list.length > 30) throw new Error('Nothing to order.');
+  const out = [];
+  for (const x of list) {
+    const m = MENU[x && x.name], qty = Math.floor(+(x && x.qty));
+    if (!m) throw new Error('Not on the menu: ' + clean(x && x.name, 60));
+    if (off.includes(m.name)) throw new Error(m.name + ' is not available today.');
+    if (!(qty >= 1 && qty <= 20)) throw new Error('Bad quantity.');
+    const dup = out.find((o) => o.name === m.name);
+    if (dup) dup.qty = Math.min(20, dup.qty + qty); else out.push({ name: m.name, hi: m.hi, qty, price: m.price });
+  }
+  return out;
+}
+// Family items: menu items or anything custom with its own price (e.g. a late-checkout chai on the house = ₹0).
+function staffItems(list) {
+  if (!Array.isArray(list) || list.length > 40) throw new Error('Bad items.');
+  return list.map((x) => {
+    const name = clean(x && x.name, 60), m = MENU[name];
+    const qty = Math.floor(+x.qty), price = x.price == null && m ? m.price : Math.round(+x.price);
+    if (!name || !(qty >= 1 && qty <= 99) || !(price >= 0 && price <= 50000)) throw new Error('Bad item: ' + name);
+    return { name, hi: m ? m.hi : clean(x.hi, 60) || name, qty, price };
+  });
+}
+const totalOf = (items) => items.reduce((n, i) => n + i.qty * i.price, 0);
+const notice = (items) => Math.max(0, ...items.map((i) => (MENU[i.name] || {}).notice || 0));
+const itemsHi = (items) => items.map((i) => i.qty + ' × ' + i.hi).join(', ');
+
+// When the guest wants it, as a clock time.
+function serveTime(when, time, created, needH) {
+  let at, kind = when, text;
+  if (when === '1h') { at = created + HOUR; text = 'In about an hour'; }
+  else if (when === 'breakfast') {
+    const d = istHour(created) < 5 ? istDate(created) : istDate(created + 24 * HOUR);
+    at = istAt(d, BREAKFAST_HOUR); text = 'Breakfast tomorrow';
+  } else if (when === 'time' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time || '')) {
+    const [h, m] = time.split(':').map(Number);
+    at = istAt(istDate(created), h, m);
+    if (at < created - 10 * MIN) at += 24 * HOUR;     // a time already gone = tomorrow
+    text = 'At ' + time;
+  } else { kind = 'now'; at = created; text = 'Now'; }
+  return { at, kind, text, tooSoon: at < created + needH * HOUR - 5 * MIN ? 1 : 0 };
+}
+
+async function translate(env, text) {
+  if (!text || !env.AI) return null;
+  try {
+    const r = await Promise.race([
+      env.AI.run('@cf/meta/m2m100-1.2b', { text, source_lang: 'english', target_lang: 'hindi' }),
+      sleep(4000).then(() => null),
+    ]);
+    return r && r.translated_text ? clean(r.translated_text, 600) : null;
+  } catch (e) { return null; }
+}
+
+// ---------- push ----------
+async function pushAll(env, message, exceptEndpoint) {
+  const subs = (await env.DB.prepare('SELECT * FROM subs').all()).results || [];
+  if (!subs.length) return 0;
+  const keys = await vapidKeys(env.DB);
+  let sent = 0;
+  await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint).map(async (s) => {
+    try {
+      const st = await sendPush(keys, s, message, 'mailto:stay@hariomniwas.in');
+      // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
+      if ([400, 403, 404, 410].includes(st)) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(s.endpoint).run();
+      else if (st < 300) { sent++; await env.DB.prepare('UPDATE subs SET last_ok = ? WHERE endpoint = ?').bind(now(), s.endpoint).run(); }
+    } catch (e) { /* one bad phone must not stop the others */ }
+  }));
+  return sent;
+}
+function orderPush(o, kind) {
+  const items = JSON.parse(o.items);
+  const title = kind === 'repeat' ? '⏰ ऑर्डर #' + o.id + ' अभी तक किसी ने नहीं देखा'
+    : kind === 'remind' ? '🍳 ऑर्डर #' + o.id + ' — 30 मिनट में परोसना है'
+    : '🔔 नया ऑर्डर #' + o.id + ' · ₹' + o.total;
+  const when = o.when_kind === 'now' ? 'अभी' : hiTime(o.serve_at);
+  return {
+    title,
+    body: itemsHi(items) + '\nपरोसना: ' + when + (o.note_hi || o.note ? '\n“' + (o.note_hi || o.note) + '”' : ''),
+    tag: 'order-' + o.id,
+    url: '/kitchen/#o' + o.id,
+    loud: kind !== 'info',
+  };
+}
+
+// ---------- order rows for the app ----------
+function view(o) {
+  return {
+    id: o.id, created: o.created, by: o.by, status: o.status,
+    stay: o.stay_uid ? { uid: o.stay_uid, src: o.stay_src, start: o.stay_start, end: o.stay_end } : null,
+    room: o.room, whenKind: o.when_kind, whenText: o.when_text, serveAt: o.serve_at, tooSoon: !!o.too_soon,
+    items: JSON.parse(o.items), total: o.total, note: o.note, noteHi: o.note_hi,
+    ackBy: o.ack_by, ackAt: o.ack_at, servedBy: o.served_by, servedAt: o.served_at,
+  };
+}
+async function log(env, id, who, what) {
+  await env.DB.prepare('INSERT INTO log (order_id, at, who, what) VALUES (?, ?, ?, ?)').bind(id, now(), who, clean(what, 500)).run();
+}
+async function getOrder(env, id) { return env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first(); }
+
+// ---------- routes ----------
+async function guestOrder(req, env, ctx) {
+  const b = await req.json().catch(() => null);
+  if (!b) return json(req, 400, { error: 'Bad request.' });
+  if (!(await keyOk(env, String(b.k || '')))) { await sleep(800); return json(req, 403, { error: 'no-key' }); }
+  const ip = await sha('ip:' + (req.headers.get('CF-Connecting-IP') || ''));
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE ip = ? AND created > ?').bind(ip, now() - HOUR).first();
+  if (recent.n >= 10) return json(req, 429, { error: 'Too many orders in an hour. Please message us on WhatsApp.' });
+  let items;
+  try { items = guestItems(b.items, await offList(env)); } catch (e) { return json(req, 400, { error: e.message }); }
+  const created = now();
+  const st = serveTime(b.when, b.time, created, notice(items));
+  const stay = await stayAt(env, created);
+  const note = clean(b.note, 500) || null;
+  const noteHi = await translate(env, note);
+  const token = randomToken();
+  const room = ['bedroom', 'living'].includes(b.room) ? b.room : null;
+  const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, room, when_kind, when_text,
+      serve_at, too_soon, items, total, note, note_hi, status, alerts, last_alert, token, ip)
+      VALUES (?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 1, ?, ?, ?) RETURNING *`)
+    .bind(created, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null,
+      room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip).first();
+  await log(env, r.id, 'guest', 'placed: ' + items.map((i) => i.qty + ' × ' + i.name).join(', '));
+  ctx.waitUntil(pushAll(env, orderPush(r, 'new')));
+  return json(req, 200, { id: r.id, token, serveAt: r.serve_at, total: r.total, tooSoon: !!r.too_soon, items });
+}
+
+async function guestStatus(req, env, id, url) {
+  const o = await getOrder(env, id);
+  if (!o || !same(url.searchParams.get('t') || '', o.token || '')) { await sleep(500); return json(req, 404, { error: 'Not found.' }); }
+  const v = view(o);
+  return json(req, 200, { id: v.id, status: v.status, serveAt: v.serveAt, items: v.items, total: v.total, seenAt: v.ackAt });
+}
+
+async function staffRoute(req, env, ctx, url, who) {
+  const p = url.pathname, m = req.method;
+  const body = m === 'GET' ? {} : await req.json().catch(() => ({}));
+
+  if (p === '/api/vapid') return json(req, 200, { key: (await vapidKeys(env.DB)).pub });
+  if (p === '/api/subscribe' && m === 'POST') {
+    const s = body.subscription || {};
+    if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json(req, 400, { error: 'Bad subscription.' });
+    await env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, who, created, last_ok) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(s.endpoint, s.keys.p256dh, s.keys.auth, who, now(), now()).run();
+    return json(req, 200, { ok: true });
+  }
+  if (p === '/api/unsubscribe' && m === 'POST') {
+    await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(String(body.endpoint || '')).run();
+    return json(req, 200, { ok: true });
+  }
+  if (p === '/api/test-push' && m === 'POST') {
+    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', tag: 'test', url: '/kitchen/', loud: true });
+    return json(req, 200, { sent: n });
+  }
+  if (p === '/api/subs' && m === 'GET') {
+    const r = (await env.DB.prepare('SELECT who, created, last_ok FROM subs').all()).results;
+    return json(req, 200, { subs: r });
+  }
+
+  if (p === '/api/orders' && m === 'GET') {
+    const r = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') OR created > ? OR served_at > ? ORDER BY serve_at")
+      .bind(now() - 36 * HOUR, now() - 36 * HOUR).all()).results;
+    return json(req, 200, { now: now(), orders: r.map(view), off: await offList(env) });
+  }
+
+  let mm = p.match(/^\/api\/orders\/(\d+)(?:\/(ack|served|cancel|reopen))?$/);
+  if (mm) {
+    const id = +mm[1], act = mm[2], o = await getOrder(env, id);
+    if (!o) return json(req, 404, { error: 'No such order.' });
+    if (act && m === 'POST') {
+      const t = now();
+      if (act === 'ack') {
+        if (o.status !== 'new') return json(req, 200, view(o));
+        await env.DB.prepare("UPDATE orders SET status = 'ack', ack_by = ?, ack_at = ? WHERE id = ?").bind(who, t, id).run();
+        ctx.waitUntil(pushAll(env, { title: '✓ ' + WHO_HI[who] + ' ने ऑर्डर #' + id + ' देख लिया', body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
+      } else if (act === 'served') {
+        await env.DB.prepare("UPDATE orders SET status = 'served', served_by = ?, served_at = ?, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?) WHERE id = ?").bind(who, t, who, t, id).run();
+        ctx.waitUntil(pushAll(env, { title: '✅ ऑर्डर #' + id + ' परोस दिया — ' + WHO_HI[who], body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
+      } else if (act === 'cancel') {
+        await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(id).run();
+      } else if (act === 'reopen') {
+        await env.DB.prepare("UPDATE orders SET status = 'ack', served_at = NULL, served_by = NULL, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?) WHERE id = ?").bind(who, t, id).run();
+      }
+      await log(env, id, who, act);
+      return json(req, 200, view(await getOrder(env, id)));
+    }
+    if (!act && m === 'PUT') {
+      let items;
+      try { items = staffItems(body.items); } catch (e) { return json(req, 400, { error: e.message }); }
+      if (!items.length) return json(req, 400, { error: 'An order needs at least one item. Cancel it instead.' });
+      const asked = Number.isFinite(+body.serveAt) && +body.serveAt > 0 ? +body.serveAt : null;
+      const serveAt = asked != null && Math.floor(asked / MIN) !== Math.floor(o.serve_at / MIN) ? asked : o.serve_at;
+      const note = body.note === undefined ? o.note : clean(body.note, 500) || null;
+      const noteHi = note === o.note ? o.note_hi : await translate(env, note);
+      const before = JSON.parse(o.items).map((i) => i.qty + '×' + i.name + '@' + i.price).join(', ');
+      const kind = serveAt !== o.serve_at ? 'time' : o.when_kind;
+      const moved = serveAt !== o.serve_at;
+      await env.DB.prepare('UPDATE orders SET items = ?, total = ?, serve_at = ?, when_kind = ?, too_soon = ?, note = ?, note_hi = ?, reminded = ? WHERE id = ?')
+        .bind(JSON.stringify(items), totalOf(items), serveAt, kind, moved ? 0 : o.too_soon, note, noteHi, moved ? 0 : o.reminded, id).run();
+      await log(env, id, who, 'edited: ' + before + ' -> ' + items.map((i) => i.qty + '×' + i.name + '@' + i.price).join(', ') + (serveAt !== o.serve_at ? '; time ' + new Date(serveAt).toISOString() : ''));
+      return json(req, 200, view(await getOrder(env, id)));
+    }
+    if (!act && m === 'GET') {
+      const lg = (await env.DB.prepare('SELECT at, who, what FROM log WHERE order_id = ? ORDER BY at').bind(id).all()).results;
+      return json(req, 200, { ...view(o), log: lg });
+    }
+  }
+
+  if (p === '/api/staff-order' && m === 'POST') {
+    let items;
+    try { items = staffItems(body.items); } catch (e) { return json(req, 400, { error: e.message }); }
+    if (!items.length) return json(req, 400, { error: 'Add at least one item.' });
+    const t = now(), serveAt = Number.isFinite(+body.serveAt) && +body.serveAt > 0 ? +body.serveAt : t;
+    let stay = null;
+    if (body.stayUid) {
+      stay = ((await calendar(env)).bookings || []).find((b) => b.uid === body.stayUid) || null;
+      if (!stay) {   // gone from the calendar feed: take it from that stay's earlier orders
+        const o = await env.DB.prepare('SELECT stay_uid, stay_src, stay_start, stay_end FROM orders WHERE stay_uid = ? LIMIT 1').bind(body.stayUid).first();
+        if (!o) return json(req, 400, { error: 'That stay is not in the calendar any more.' });
+        stay = { uid: o.stay_uid, sourceName: o.stay_src, start: o.stay_start, end: o.stay_end };
+      }
+    } else if (!body.noStay) stay = await stayAt(env, t);
+    const note = clean(body.note, 500) || null;
+    const served = !!body.served;
+    const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, when_kind, when_text, serve_at,
+        items, total, note, status, ack_by, ack_at, served_by, served_at) VALUES (?, ?, ?, ?, ?, ?, 'time', 'Added by family', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .bind(t, who, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
+        JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null).first();
+    await log(env, r.id, who, 'added by family: ' + items.map((i) => i.qty + ' × ' + i.name + ' @' + i.price).join(', '));
+    return json(req, 200, view(r));
+  }
+
+  if (p === '/api/stays' && m === 'GET') {
+    const cal = await calendar(env), today = istDate(now());
+    const since = istDate(now() - 45 * 24 * HOUR);
+    const orders = (await env.DB.prepare("SELECT * FROM orders WHERE status != 'cancelled' AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
+      .bind(since, now() - 45 * 24 * HOUR).all()).results.map(view);
+    const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid').all()).results || []).map((x) => [x.stay_uid, x]));
+    const map = new Map();
+    for (const b of (cal.bookings || []).filter(isStay)) {
+      if (b.end >= since && b.start <= istDate(now() + 2 * 24 * HOUR)) map.set(b.uid, { uid: b.uid, src: b.sourceName, start: b.start, end: b.end, nights: b.nights, orders: [] });
+    }
+    for (const o of orders) {
+      const k = o.stay ? o.stay.uid : 'none-' + istDate(o.created);
+      if (!map.has(k)) map.set(k, o.stay ? { uid: k, src: o.stay.src, start: o.stay.start, end: o.stay.end, orders: [] } : { uid: k, src: null, start: istDate(o.created), end: istDate(o.created), orders: [] });
+      map.get(k).orders.push(o);
+    }
+    const stays = [...map.values()].map((s) => ({
+      ...s, total: s.orders.reduce((n, o) => n + o.total, 0),
+      current: s.start <= today && today <= s.end, paid: paid[s.uid] || null,
+    })).sort((a, b) => (b.current - a.current) || (b.start < a.start ? -1 : 1));
+    return json(req, 200, { today, stays });
+  }
+  if (p === '/api/stays/paid' && m === 'POST') {
+    const uid = clean(body.stayUid, 200);
+    if (!uid) return json(req, 400, { error: 'Which stay?' });
+    if (body.undo) await env.DB.prepare('DELETE FROM paid WHERE stay_uid = ?').bind(uid).run();
+    else await env.DB.prepare('INSERT OR REPLACE INTO paid (stay_uid, amount, method, who, at) VALUES (?, ?, ?, ?, ?)')
+      .bind(uid, Math.max(0, Math.round(+body.amount || 0)), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()).run();
+    await log(env, null, who, (body.undo ? 'unpaid ' : 'paid ' + body.method + ' ₹' + body.amount + ' ') + uid);
+    return json(req, 200, { ok: true });
+  }
+
+  if (p === '/api/menu/off' && m === 'POST') {
+    const off = await offList(env), name = String(body.name || '');
+    if (!MENU[name]) return json(req, 400, { error: 'Not on the menu.' });
+    const next = body.off ? [...new Set([...off, name])] : off.filter((x) => x !== name);
+    await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('off', ?)").bind(JSON.stringify(next)).run();
+    return json(req, 200, { off: next });
+  }
+  return json(req, 404, { error: 'Not found.' });
+}
+
+async function handle(req, env, ctx) {
+  const url = new URL(req.url), p = url.pathname, m = req.method;
+  if (m === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+  if (p === '/api/menu' && m === 'GET') {
+    const off = await offList(env);
+    return json(req, 200, { sections: SECTIONS.map(([t, items]) => ({ t, items: items.map(([name, price, hi, n]) => ({ name, price, hi, notice: n || 0, off: off.includes(name) })) })) });
+  }
+  if (p === '/api/order' && m === 'POST') return guestOrder(req, env, ctx);
+  const g = p.match(/^\/api\/order\/(\d+)$/);
+  if (g && m === 'GET') return guestStatus(req, env, +g[1], url);
+  if (p === '/api/login' && m === 'POST') {
+    const b = await req.json().catch(() => ({}));
+    if (!env.KITCHEN_PIN) return json(req, 503, { error: 'PIN is not set up yet.' });
+    // Wrong PINs are counted atomically (parallel guesses can't slip past); 8 in a row locks logins for 15 minutes.
+    const until = +(((await env.DB.prepare("SELECT v FROM kv WHERE k = 'lock_until'").first()) || {}).v || 0);
+    if (until > now()) return json(req, 429, { error: 'बहुत बार गलत PIN — 15 मिनट बाद · Too many wrong PINs, wait 15 min' });
+    if (!WHO[b.who] || !same(String(b.pin || ''), env.KITCHEN_PIN)) {
+      const r = await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('fails', '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING v").first();
+      if (+r.v >= 8) await env.DB.batch([
+        env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('lock_until', ?)").bind(String(now() + 15 * MIN)),
+        env.DB.prepare("DELETE FROM kv WHERE k = 'fails'"),
+      ]);
+      await sleep(1500); return json(req, 403, { error: 'गलत PIN — Wrong PIN' });
+    }
+    await env.DB.prepare("DELETE FROM kv WHERE k = 'fails'").run();
+    return json(req, 200, { token: await tokenFor(env, b.who), who: b.who });
+  }
+  if (p.startsWith('/api/')) {
+    const who = await staff(req, env);
+    if (!who) { await sleep(500); return json(req, 401, { error: 'login' }); }
+    return staffRoute(req, env, ctx, url, who);
+  }
+  return new Response('Hari Om Niwas kitchen', { status: 200 });
+}
+
+// Every minute: ring again for orders nobody has seen; remind 30 minutes before a scheduled serve time.
+async function tick(env) {
+  const t = now();
+  const unseen = (await env.DB.prepare("SELECT * FROM orders WHERE status = 'new' AND last_alert < ? AND alerts < ?").bind(t - REPEAT_EVERY + 5000, MAX_ALERTS).all()).results;
+  const h = istHour(t), night = h >= 22 || h < 6;
+  for (const o of unseen) {
+    // At night, don't keep ringing for something not due for 3+ hours (e.g. tomorrow's breakfast); it rings again from 6 am.
+    if (night && o.serve_at - t > 3 * HOUR) continue;
+    await env.DB.prepare('UPDATE orders SET alerts = alerts + 1, last_alert = ? WHERE id = ?').bind(t, o.id).run();
+    await pushAll(env, orderPush(o, 'repeat'));
+  }
+  const due = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') AND reminded = 0 AND serve_at - created >= ? AND serve_at - ? <= ?")
+    .bind(HOUR, t, REMIND_BEFORE).all()).results;
+  for (const o of due) {
+    await env.DB.prepare('UPDATE orders SET reminded = 1 WHERE id = ?').bind(o.id).run();
+    if (o.serve_at > t - 15 * MIN) await pushAll(env, orderPush(o, 'remind'));
+  }
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    try { return await handle(req, env, ctx); }
+    catch (e) { console.log('error', e && e.stack); return json(req, 500, { error: 'Something went wrong. Please message us on WhatsApp.' }); }
+  },
+  async scheduled(event, env, ctx) { ctx.waitUntil(tick(env)); },
+};
