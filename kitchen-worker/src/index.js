@@ -34,6 +34,16 @@ const IST = 330 * 60e3;
 const MIN = 60e3, HOUR = 36e5;
 const REPEAT_EVERY = 2 * MIN, MAX_ALERTS = 20, REMIND_BEFORE = 30 * MIN;
 const BREAKFAST_HOUR = 9;
+// Whoever cooks: their phones keep ringing until THEY tap "Got it" (someone else tapping doesn't silence them).
+// Everyone else's phones stop as soon as anyone taps.
+const COOKS = ['mom'];
+const acksOf = (o) => { try { return JSON.parse(o.acks || '{}'); } catch (e) { return {}; } };
+// Should this person's phones still ring for this order?
+function stillRings(o, who) {
+  const a = acksOf(o);
+  if (a[who]) return false;
+  return COOKS.includes(who) || !Object.keys(a).length;
+}
 
 // ---------- small helpers ----------
 const now = () => Date.now();
@@ -192,12 +202,12 @@ async function translate(env, text) {
 }
 
 // ---------- push ----------
-async function pushAll(env, message, exceptEndpoint) {
+async function pushAll(env, message, exceptEndpoint, onlyWho) {
   const subs = (await env.DB.prepare('SELECT * FROM subs').all()).results || [];
   if (!subs.length) return 0;
   const keys = await vapidKeys(env.DB);
   let sent = 0;
-  await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint).map(async (s) => {
+  await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint && (!onlyWho || onlyWho(s.who))).map(async (s) => {
     try {
       const st = await sendPush(keys, s, message, 'mailto:stay@hariomniwas.in');
       // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
@@ -209,7 +219,7 @@ async function pushAll(env, message, exceptEndpoint) {
 }
 function orderPush(o, kind) {
   const items = JSON.parse(o.items);
-  const title = kind === 'repeat' ? '⏰ ऑर्डर #' + o.id + ' अभी तक किसी ने नहीं देखा'
+  const title = kind === 'repeat' ? '⏰ ऑर्डर #' + o.id + ' — अभी तक नहीं देखा'
     : kind === 'remind' ? '🍳 ऑर्डर #' + o.id + ' — 30 मिनट में परोसना है'
     : '🔔 नया ऑर्डर #' + o.id + ' · ₹' + o.total;
   const when = o.when_kind === 'now' ? 'अभी' : hiTime(o.serve_at);
@@ -229,7 +239,7 @@ function view(o) {
     stay: o.stay_uid ? { uid: o.stay_uid, src: o.stay_src, start: o.stay_start, end: o.stay_end } : null,
     room: o.room, whenKind: o.when_kind, whenText: o.when_text, serveAt: o.serve_at, tooSoon: !!o.too_soon,
     items: JSON.parse(o.items), total: o.total, note: o.note, noteHi: o.note_hi,
-    ackBy: o.ack_by, ackAt: o.ack_at, servedBy: o.served_by, servedAt: o.served_at,
+    ackBy: o.ack_by, ackAt: o.ack_at, servedBy: o.served_by, servedAt: o.served_at, acks: acksOf(o),
   };
 }
 async function log(env, id, who, what) {
@@ -310,16 +320,20 @@ async function staffRoute(req, env, ctx, url, who) {
     if (act && m === 'POST') {
       const t = now();
       if (act === 'ack') {
-        if (o.status !== 'new') return json(req, 200, view(o));
-        await env.DB.prepare("UPDATE orders SET status = 'ack', ack_by = ?, ack_at = ? WHERE id = ?").bind(who, t, id).run();
-        ctx.waitUntil(pushAll(env, { title: '✓ ' + WHO_HI[who] + ' ने ऑर्डर #' + id + ' देख लिया', body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
+        const a = acksOf(o);
+        if (a[who] || o.status === 'served' || o.status === 'cancelled') return json(req, 200, view(o));
+        // merged in SQL so two people tapping at the same moment can't overwrite each other
+        await env.DB.prepare("UPDATE orders SET status = CASE WHEN status = 'new' THEN 'ack' ELSE status END, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?), acks = json_set(COALESCE(acks, '{}'), '$.' || ?, ?) WHERE id = ?")
+          .bind(who, t, who, t, id).run();
+        // A quiet note to the others. Its own tag, so it never replaces a cook's still-ringing order alert.
+        ctx.waitUntil(pushAll(env, { title: '✓ ' + WHO_HI[who] + ' ने ऑर्डर #' + id + ' देख लिया', body: itemsHi(JSON.parse(o.items)), tag: 'seen-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
       } else if (act === 'served') {
         await env.DB.prepare("UPDATE orders SET status = 'served', served_by = ?, served_at = ?, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?) WHERE id = ?").bind(who, t, who, t, id).run();
         ctx.waitUntil(pushAll(env, { title: '✅ ऑर्डर #' + id + ' परोस दिया — ' + WHO_HI[who], body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
       } else if (act === 'cancel') {
         await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(id).run();
       } else if (act === 'reopen') {
-        await env.DB.prepare("UPDATE orders SET status = 'ack', served_at = NULL, served_by = NULL, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?) WHERE id = ?").bind(who, t, id).run();
+        await env.DB.prepare("UPDATE orders SET status = 'ack', served_at = NULL, served_by = NULL, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?), alerts = ? WHERE id = ?").bind(who, t, MAX_ALERTS, id).run();
       }
       await log(env, id, who, act);
       return json(req, 200, view(await getOrder(env, id)));
@@ -363,9 +377,11 @@ async function staffRoute(req, env, ctx, url, who) {
     const note = clean(body.note, 500) || null;
     const served = !!body.served;
     const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, when_kind, when_text, serve_at,
-        items, total, note, status, ack_by, ack_at, served_by, served_at) VALUES (?, ?, ?, ?, ?, ?, 'time', 'Added by family', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+        items, total, note, status, ack_by, ack_at, served_by, served_at, acks, alerts, last_alert) VALUES (?, ?, ?, ?, ?, ?, 'time', 'Added by family', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING *`)
       .bind(t, who, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
-        JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null).first();
+        JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null,
+        JSON.stringify({ [who]: t }), served ? MAX_ALERTS : 0).first();
+    if (!served) ctx.waitUntil(pushAll(env, orderPush(r, 'new'), null, (w) => stillRings(r, w)).catch(() => {}));
     await log(env, r.id, who, 'added by family: ' + items.map((i) => i.qty + ' × ' + i.name + ' @' + i.price).join(', '));
     return json(req, 200, view(r));
   }
@@ -449,13 +465,18 @@ async function handle(req, env, ctx) {
 // Every minute: ring again for orders nobody has seen; remind 30 minutes before a scheduled serve time.
 async function tick(env) {
   const t = now();
-  const unseen = (await env.DB.prepare("SELECT * FROM orders WHERE status = 'new' AND last_alert < ? AND alerts < ?").bind(t - REPEAT_EVERY + 5000, MAX_ALERTS).all()).results;
+  const unseen = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') AND last_alert < ? AND alerts < ?").bind(t - REPEAT_EVERY + 5000, MAX_ALERTS).all()).results;
+  const subWho = new Set(((await env.DB.prepare('SELECT who FROM subs').all()).results || []).map((x) => x.who));
   const h = istHour(t), night = h >= 22 || h < 6;
   for (const o of unseen) {
     // At night, don't keep ringing for something not due for 3+ hours (e.g. tomorrow's breakfast); it rings again from 6 am.
     if (night && o.serve_at - t > 3 * HOUR) continue;
+    if (![...subWho].some((w) => stillRings(o, w))) {   // everyone who must see it has: stop for good
+      await env.DB.prepare('UPDATE orders SET alerts = ? WHERE id = ?').bind(MAX_ALERTS, o.id).run();
+      continue;
+    }
     await env.DB.prepare('UPDATE orders SET alerts = alerts + 1, last_alert = ? WHERE id = ?').bind(t, o.id).run();
-    await pushAll(env, orderPush(o, 'repeat'));
+    await pushAll(env, orderPush(o, 'repeat'), null, (w) => stillRings(o, w));
   }
   const due = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') AND reminded = 0 AND serve_at - created >= ? AND serve_at - ? <= ?")
     .bind(HOUR, t, REMIND_BEFORE).all()).results;

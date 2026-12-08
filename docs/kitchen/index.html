@@ -166,6 +166,7 @@
 (function () {
   'use strict';
   var API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : 'https://hon-kitchen.panwarajay149.workers.dev';
+  var COOKS = ['mom'];   // must match the Worker: a cook's phone rings until the cook taps Got it
   var WHO_HI = { mom: 'मम्मी', dad: 'पापा', ajay: 'अजय', hon: 'HON फ़ोन', guest: 'मेहमान' };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -327,11 +328,14 @@
     var sub = o.status === 'served' ? '✓ परोस दिया · ' + clock(o.servedAt) + ' · ' + (WHO_HI[o.servedBy] || '') : o.status === 'cancelled' ? '✕ रद्द — cancelled' : r.t;
     return '<div class="when">' + main + '<span class="rel' + (r.late && o.status !== 'served' && o.status !== 'cancelled' ? ' late' : '') + '">' + sub + '</span></div>';
   }
+  // Does this phone still need to tap "Got it"? (New for everyone; for a cook, until the cook has tapped.)
+  function mustAck(o) { var a = o.acks || {}; return o.status === 'new' || (o.status === 'ack' && COOKS.indexOf(me) >= 0 && !a[me]); }
   function orderCard(o) {
-    var cls = o.status === 'new' ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
-    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : 'बुकिंग नहीं मिली', o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', 'आया ' + clockEn(o.created), o.by !== 'guest' ? 'जोड़ा: ' + WHO_HI[o.by] : '', o.ackBy && o.status === 'ack' ? '✓ ' + WHO_HI[o.ackBy] + ' ने देखा' : ''].filter(Boolean).join(' · ');
+    var cls = mustAck(o) ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
+    var seen = Object.keys(o.acks || {}).map(function (w) { return WHO_HI[w] || w; });
+    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : 'बुकिंग नहीं मिली', o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', 'आया ' + clockEn(o.created), o.by !== 'guest' ? 'जोड़ा: ' + WHO_HI[o.by] : '', seen.length && o.status !== 'served' ? '✓ ' + seen.join(', ') + ' ने देखा' : ''].filter(Boolean).join(' · ');
     var btns = '';
-    if (o.status === 'new') btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">ठीक है, देख लिया ✓<span class="en">Got it</span></button>';
+    if (mustAck(o)) btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">ठीक है, देख लिया ✓<span class="en">Got it</span></button>';
     else if (o.status === 'ack') btns = '<button class="btn ok" data-act="served" data-id="' + o.id + '">परोस दिया ✓<span class="en">Served</span></button>';
     else btns = '<button class="btn ghost small" data-act="reopen" data-id="' + o.id + '">वापस खोलें <span class="en">Reopen</span></button>';
     return '<div class="' + cls + '" id="o' + o.id + '">' + whenHtml(o) +
@@ -344,8 +348,8 @@
   }
   function paintOrders() {
     var list = state.orders.slice();
-    var news = list.filter(function (o) { return o.status === 'new'; }).sort(function (a, b) { return a.created - b.created; });
-    var todo = list.filter(function (o) { return o.status === 'ack'; }).sort(function (a, b) { return a.serveAt - b.serveAt; });
+    var news = list.filter(mustAck).sort(function (a, b) { return a.created - b.created; });
+    var todo = list.filter(function (o) { return o.status === 'ack' && !mustAck(o); }).sort(function (a, b) { return a.serveAt - b.serveAt; });
     var done = list.filter(function (o) { return o.status === 'served' || o.status === 'cancelled'; }).sort(function (a, b) { return (b.servedAt || b.created) - (a.servedAt || a.created); });
     var h = '';
     if (news.length) h += '<h2>🔔 नया — NEW</h2>' + news.map(orderCard).join('');
@@ -519,10 +523,12 @@
     return api('/api/menu').then(function (j) { state.menu = j.sections; paintMenu(); }).catch(fail);
   }
   function paintMenu() {
-    $('#tab-menu').innerHTML = '<h2>आज क्या नहीं बन सकता — NOT AVAILABLE TODAY</h2><div class="meta" style="margin:0 4px 10px">जो बंद करेंगे, मेहमान उसे ऑर्डर नहीं कर पाएंगे।</div>' +
+    var offN = 0; state.menu.forEach(function (s) { s.items.forEach(function (i) { if (i.off) offN++; }); });
+    $('#tab-menu').innerHTML = '<h2>आज क्या नहीं मिलेगा — NOT AVAILABLE TODAY</h2><div class="meta" style="margin:0 4px 10px">बाकी सब मिलता है। जो आज नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे।<br><span class="en">Everything is on by default. Tick only what you can\'t make today.</span></div>' +
+      (offN ? '<div class="warn" style="margin:0 0 12px">आज ' + offN + ' चीज़ नहीं मिलेगी</div>' : '') +
       state.menu.map(function (s) {
         return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
-          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span></div><button class="switch" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? 'आज नहीं ✕' : 'मिलता है ✓') + '</button></div>';
+          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span></div><button class="switch" role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ आज नहीं' : '☐ आज नहीं') + '</button></div>';
         }).join('') + '</div>';
       }).join('');
   }
