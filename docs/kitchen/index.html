@@ -147,7 +147,7 @@
 
 <div id="app" hidden>
   <header>
-    <h1>रसोई <span class="en">Kitchen</span></h1>
+    <h1 id="app-title">रसोई <span class="en">Kitchen</span></h1>
     <button class="chip" id="alerts-chip">🔔 …</button>
   </header>
   <main>
@@ -157,10 +157,10 @@
     <section id="tab-me" hidden></section>
   </main>
   <nav>
-    <button data-tab="orders" aria-current="true">ऑर्डर<span id="badge"></span></button>
-    <button data-tab="stays">बिल</button>
-    <button data-tab="menu">मेन्यू</button>
-    <button data-tab="me">सेटिंग</button>
+    <button data-tab="orders" aria-current="true"><span id="t-orders">ऑर्डर</span><span id="badge"></span></button>
+    <button data-tab="stays" id="t-stays">बिल</button>
+    <button data-tab="menu" id="t-menu">मेन्यू</button>
+    <button data-tab="me" id="t-me">सेटिंग</button>
   </nav>
 </div>
 
@@ -177,6 +177,18 @@
   var rs = function (n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); };
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del: function (k) { try { localStorage.removeItem(k); } catch (e) {} } };
   var token = store.get('hon-kitchen-token'), me = store.get('hon-kitchen-who');
+  // Language, per phone: Hindi (with small English) by default; English only if this phone chose it in Settings.
+  var EN = store.get('hon-kitchen-lang') === 'en';
+  var WHO_EN = { mom: 'Mom', dad: 'Dad', ajay: 'Ajay', hon: 'HON phone', guest: 'Guest' };
+  function L(hi, en) { return EN ? en : hi; }                                                    // one language
+  function B(hi, en) { return EN ? en : hi + '<span class="en">' + en + '</span>'; }            // Hindi, small English under it
+  function nm(w) { return (EN ? WHO_EN : WHO_HI)[w] || w || ''; }
+  function paintShell() {
+    document.documentElement.lang = EN ? 'en' : 'hi';
+    $('#app-title').innerHTML = B('रसोई ', 'Kitchen');
+    $('#t-orders').textContent = L('ऑर्डर', 'Orders'); $('#t-stays').textContent = L('बिल', 'Bills');
+    $('#t-menu').textContent = L('मेन्यू', 'Menu'); $('#t-me').textContent = L('सेटिंग', 'Settings');
+  }
   var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', skew: 0, captain: null };
   // Kitchen captain: only the captain has buttons; everyone else watches. Anyone can take over.
   function isCap() { return state.captain === me; }
@@ -188,18 +200,18 @@
   function nowMs() { return Date.now() + state.skew; }
   function dayWord(ms) {
     var k = parts(ms).key, t = parts(nowMs()).key;
-    if (k === t) return 'आज';
-    if (k === parts(nowMs() + 864e5).key) return 'कल';
-    if (k === parts(nowMs() - 864e5).key) return 'कल (बीता)';
+    if (k === t) return L('आज', 'Today');
+    if (k === parts(nowMs() + 864e5).key) return L('कल', 'Tomorrow');
+    if (k === parts(nowMs() - 864e5).key) return L('कल (बीता)', 'Yesterday');
     var p = parts(ms); return p.d + ' ' + MONTHS[p.mo];
   }
-  function clock(ms) { var p = parts(ms), part = p.h < 4 ? 'रात' : p.h < 12 ? 'सुबह' : p.h < 16 ? 'दोपहर' : p.h < 20 ? 'शाम' : 'रात'; return part + ' ' + ((p.h % 12) || 12) + ':' + (p.m < 10 ? '0' : '') + p.m; }
+  function clock(ms) { if (EN) return clockEn(ms); var p = parts(ms), part = p.h < 4 ? 'रात' : p.h < 12 ? 'सुबह' : p.h < 16 ? 'दोपहर' : p.h < 20 ? 'शाम' : 'रात'; return part + ' ' + ((p.h % 12) || 12) + ':' + (p.m < 10 ? '0' : '') + p.m; }
   function clockEn(ms) { var p = parts(ms); return ((p.h % 12) || 12) + ':' + (p.m < 10 ? '0' : '') + p.m + (p.h < 12 ? ' am' : ' pm'); }
   function rel(ms) {
     var d = Math.round((ms - nowMs()) / 60000), a = Math.abs(d);
-    var s = a < 60 ? a + ' मिनट' : Math.floor(a / 60) + ' घंटे' + (a % 60 ? ' ' + (a % 60) + ' मिनट' : '');
-    if (a <= 2) return { t: 'अभी', late: false };
-    return d > 0 ? { t: s + ' में', late: false } : { t: s + ' देर हो गई', late: true };
+    var s = a < 60 ? a + L(' मिनट', ' min') : Math.floor(a / 60) + L(' घंटे', ' h') + (a % 60 ? ' ' + (a % 60) + L(' मिनट', ' min') : '');
+    if (a <= 2) return { t: L('अभी', 'now'), late: false };
+    return d > 0 ? { t: L(s + ' में', 'in ' + s), late: false } : { t: L(s + ' देर हो गई', s + ' late'), late: true };
   }
   function dateRange(a, b) { var A = new Date(a + 'T00:00:00Z'), B = new Date(b + 'T00:00:00Z'); return A.getUTCDate() + ' ' + MONTHS[A.getUTCMonth()] + ' – ' + B.getUTCDate() + ' ' + MONTHS[B.getUTCMonth()]; }
 
@@ -285,12 +297,12 @@
     alertState().then(function (st) {
       var c = $('#alerts-chip');
       c.classList.toggle('off', st !== 'on');
-      c.textContent = st === 'on' ? '🔔 अलर्ट चालू' : st === 'denied' ? '🔕 अलर्ट बंद (सेटिंग)' : st === 'install' ? '🔕 पहले ऐप जोड़ें' : st === 'unsupported' ? '🔕 अलर्ट नहीं चलेगा' : '🔕 अलर्ट चालू करें';
+      c.textContent = st === 'on' ? L('🔔 अलर्ट चालू', '🔔 Alerts on') : st === 'denied' ? L('🔕 अलर्ट बंद (सेटिंग)', '🔕 Blocked (settings)') : st === 'install' ? L('🔕 पहले ऐप जोड़ें', '🔕 Install first') : st === 'unsupported' ? L('🔕 अलर्ट नहीं चलेगा', '🔕 No alerts here') : L('🔕 अलर्ट चालू करें', '🔕 Turn on alerts');
       c.dataset.state = st;
     });
   }
   function turnOnAlerts() {
-    if (!pushSupported()) { tab('me'); return say(isIOS ? 'पहले Add to Home Screen करें' : 'यह ब्राउज़र अलर्ट नहीं देता'); }
+    if (!pushSupported()) { tab('me'); return say(isIOS ? L('पहले Add to Home Screen करें', 'Add to Home Screen first') : L('यह ब्राउज़र अलर्ट नहीं देता', 'This browser can\'t show alerts')); }
     return Notification.requestPermission().then(function (p) {
       if (p !== 'granted') throw new Error('अलर्ट की अनुमति नहीं मिली — allow notifications in phone settings');
       return Promise.all([navigator.serviceWorker.ready, api('/api/vapid')]);
@@ -303,8 +315,8 @@
         }).then(function (sub) { store.set('hon-kitchen-vapid', key); return sub; });
       });
     }).then(function (sub) {
-      return api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
-    }).then(function () { say('🔔 अलर्ट चालू — alerts on'); paintChip(); })
+      return api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), lang: EN ? 'en' : 'hi' } });
+    }).then(function () { say(L('🔔 अलर्ट चालू — alerts on', '🔔 Alerts on')); paintChip(); })
       .catch(function (e) { fail(e); paintChip(); });
   }
   $('#alerts-chip').addEventListener('click', function () {
@@ -329,46 +341,49 @@
   // ---------- orders ----------
   function itemsHtml(items) {
     return '<ul class="items">' + items.map(function (i) {
-      return '<li><span class="q">' + i.qty + ' ×</span><span class="n">' + esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '') + '</span><span class="p">' + rs(i.qty * i.price) + '</span></li>';
+      return '<li><span class="q">' + i.qty + ' ×</span><span class="n">' + (EN ? esc(i.name) : esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '')) + '</span><span class="p">' + rs(i.qty * i.price) + '</span></li>';
     }).join('') + '</ul>';
   }
   function whenHtml(o) {
     var r = rel(o.serveAt);
-    var main = o.whenKind === 'now' && o.status === 'new' ? 'अभी चाहिए' : dayWord(o.serveAt) + ' · ' + clock(o.serveAt) + ' बजे';
-    var sub = o.status === 'served' ? '✓ परोस दिया · ' + clock(o.servedAt) + ' · ' + (WHO_HI[o.servedBy] || '') : o.status === 'cancelled' ? '✕ रद्द — cancelled' : r.t;
+    var main = o.whenKind === 'now' && o.status === 'new' ? L('अभी चाहिए', 'Wanted now') : dayWord(o.serveAt) + ' · ' + clock(o.serveAt) + L(' बजे', '');
+    var sub = o.status === 'served' ? L('✓ परोस दिया · ', '✓ Served · ') + clock(o.servedAt) + ' · ' + nm(o.servedBy) : o.status === 'cancelled' ? L('✕ रद्द — cancelled', '✕ Cancelled') : r.t;
     return '<div class="when">' + main + '<span class="rel' + (r.late && o.status !== 'served' && o.status !== 'cancelled' ? ' late' : '') + '">' + sub + '</span></div>';
   }
   // Does this phone still need to tap "Got it"? (New for everyone; for a cook, until the cook has tapped.)
   function mustAck(o) { return o.status === 'new'; }
   function orderCard(o) {
     var cls = mustAck(o) ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
-    var seen = Object.keys(o.acks || {}).map(function (w) { return WHO_HI[w] || w; });
-    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : 'बुकिंग नहीं मिली', o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', 'आया ' + clockEn(o.created), o.by !== 'guest' ? 'जोड़ा: ' + WHO_HI[o.by] : '', seen.length && o.status !== 'served' ? '✓ ' + seen.join(', ') + ' ने देखा' : ''].filter(Boolean).join(' · ');
+    var seen = Object.keys(o.acks || {}).map(nm);
+    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : L('बुकिंग नहीं मिली', 'No booking found'), o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', L('आया ', 'came ') + clockEn(o.created), o.by !== 'guest' ? L('जोड़ा: ', 'added by ') + nm(o.by) : '', seen.length && o.status !== 'served' ? L('✓ ' + seen.join(', ') + ' ने देखा', '✓ seen by ' + seen.join(', ')) : ''].filter(Boolean).join(' · ');
     var btns = '';
     if (!isCap()) btns = '';
-    else if (mustAck(o)) btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">ठीक है, देख लिया ✓<span class="en">Got it</span></button>';
-    else if (o.status === 'ack') btns = '<button class="btn ok" data-act="served" data-id="' + o.id + '">परोस दिया ✓<span class="en">Served</span></button>';
-    else btns = '<button class="btn ghost small" data-act="reopen" data-id="' + o.id + '">वापस खोलें <span class="en">Reopen</span></button>';
+    else if (mustAck(o)) btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">' + B('ठीक है, देख लिया ✓', 'Got it ✓') + '</button>';
+    else if (o.status === 'ack') btns = '<button class="btn ok" data-act="served" data-id="' + o.id + '">' + B('परोस दिया ✓', 'Served ✓') + '</button>';
+    else btns = '<button class="btn ghost small" data-act="reopen" data-id="' + o.id + '">' + B('वापस खोलें ', 'Reopen') + '</button>' +
+      (o.status === 'cancelled' ? '<button class="btn ghost small" data-act="delete" data-id="' + o.id + '" style="color:var(--red)">' + B('हटाएं ', 'Delete') + '</button>' : '');
     return '<div class="' + cls + '" id="o' + o.id + '">' + whenHtml(o) +
-      (o.tooSoon && o.status !== 'served' ? '<div class="warn">⚠︎ इसमें समय लगता है (1–2 घंटे) — मेहमान को समय बता दें</div>' : '') +
+      (o.tooSoon && o.status !== 'served' ? '<div class="warn">' + L('⚠︎ इसमें समय लगता है (1–2 घंटे) — मेहमान को समय बता दें', '⚠︎ Needs 1–2 hours — tell the guest the time') + '</div>' : '') +
       itemsHtml(o.items) +
-      (o.note ? '<div class="note">' + esc(o.noteHi || o.note) + (o.noteHi ? '<span class="en">' + esc(o.note) + '</span>' : '') + '</div>' : '') +
-      '<div class="total"><span>कुल <span class="en">Total</span></span><span>' + rs(o.total) + '</span></div>' +
+      (o.note ? '<div class="note">' + (EN ? esc(o.note) : esc(o.noteHi || o.note) + (o.noteHi ? '<span class="en">' + esc(o.note) + '</span>' : '')) + '</div>' : '') +
+      '<div class="total"><span>' + B('कुल ', 'Total') + '</span><span>' + rs(o.total) + '</span></div>' +
       '<div class="meta">' + meta + '</div>' +
-      (isCap() ? '<div class="row">' + btns + (o.status !== 'cancelled' ? '<button class="btn ghost" data-act="edit" data-id="' + o.id + '">बदलें<span class="en">Edit</span></button>' : '') + '</div>' : '') + '</div>';
+      (isCap() ? '<div class="row">' + btns + (o.status !== 'cancelled' ? '<button class="btn ghost" data-act="edit" data-id="' + o.id + '">' + B('बदलें', 'Edit') + '</button>' : '') + '</div>' : '') + '</div>';
   }
   function capBanner() {
     if (!state.captain) return '';
-    if (isCap()) return '<div class="cap me">👑 आप कप्तान हैं — ऑर्डर आपके फ़ोन पर बजेंगे<span class="en">You are the kitchen captain</span></div>';
-    return '<div class="cap">👑 कप्तान: <b>' + esc(WHO_HI[state.captain] || state.captain) + '</b> · आप सिर्फ़ देख सकते हैं<span class="en">View only. Need to change something? Take over:</span>' +
-      '<button class="btn small" data-captain="1" style="margin-top:10px;width:100%">मुझे कप्तान बनाओ<span class="en">Make me captain</span></button></div>';
+    if (isCap()) return '<div class="cap me">' + B('👑 आप कप्तान हैं — ऑर्डर आपके फ़ोन पर बजेंगे', EN ? '👑 You are the kitchen captain — orders ring on your phone' : 'You are the kitchen captain') + '</div>';
+    return '<div class="cap">' + (EN ? '👑 Captain: <b>' + esc(nm(state.captain)) + '</b> · you can only view. Need to change something? Take over:'
+        : '👑 कप्तान: <b>' + esc(nm(state.captain)) + '</b> · आप सिर्फ़ देख सकते हैं<span class="en">View only. Need to change something? Take over:</span>') +
+      '<button class="btn small" data-captain="1" style="margin-top:10px;width:100%">' + B('मुझे कप्तान बनाओ', 'Make me captain') + '</button></div>';
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-captain]'); if (!b) return;
-    if (!window.confirm('आप कप्तान बनेंगे: ऑर्डर आपके फ़ोन पर बजेंगे और बटन आपके पास होंगे। ' + (WHO_HI[state.captain] || '') + ' सिर्फ़ देख पाएंगे।\n\nBecome kitchen captain?')) return;
+    if (!window.confirm(EN ? 'Become kitchen captain? Orders will ring on your phone and the buttons move to you. ' + nm(state.captain) + ' will only be able to view.'
+      : 'आप कप्तान बनेंगे: ऑर्डर आपके फ़ोन पर बजेंगे और बटन आपके पास होंगे। ' + nm(state.captain) + ' सिर्फ़ देख पाएंगे।\n\nBecome kitchen captain?')) return;
     b.disabled = true;
     myEndpoint().then(function (ep) { return api('/api/captain', { method: 'POST', body: { endpoint: ep } }); })
-      .then(function (j) { state.captain = j.captain; say('👑 अब आप कप्तान हैं'); paintOrders(); if (state.tab === 'stays') paintStays(); if (state.tab === 'menu') paintMenu(); })
+      .then(function (j) { state.captain = j.captain; say(L('👑 अब आप कप्तान हैं', '👑 You are now captain')); paintOrders(); if (state.tab === 'stays') paintStays(); if (state.tab === 'menu') paintMenu(); })
       .catch(fail).then(function () { b.disabled = false; });
   });
   function paintOrders() {
@@ -377,10 +392,10 @@
     var todo = list.filter(function (o) { return o.status === 'ack' && !mustAck(o); }).sort(function (a, b) { return a.serveAt - b.serveAt; });
     var done = list.filter(function (o) { return o.status === 'served' || o.status === 'cancelled'; }).sort(function (a, b) { return (b.servedAt || b.created) - (a.servedAt || a.created); });
     var h = capBanner();
-    if (news.length) h += '<h2>🔔 नया — NEW</h2>' + news.map(orderCard).join('');
-    if (todo.length) h += '<h2>🍳 बनाना है — TO MAKE</h2>' + todo.map(orderCard).join('');
-    if (!news.length && !todo.length) h += '<div class="empty">अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span></div>';
-    if (done.length) h += '<details><summary><h2>✓ हो गया (36 घंटे) — DONE · ' + done.length + '</h2></summary>' + done.map(orderCard).join('') + '</details>';
+    if (news.length) h += '<h2>' + L('🔔 नया — NEW', '🔔 NEW') + '</h2>' + news.map(orderCard).join('');
+    if (todo.length) h += '<h2>' + L('🍳 बनाना है — TO MAKE', '🍳 TO MAKE') + '</h2>' + todo.map(orderCard).join('');
+    if (!news.length && !todo.length) h += '<div class="empty">' + (EN ? 'No open orders ☕' : 'अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span>') + '</div>';
+    if (done.length) h += '<details><summary><h2>' + L('✓ हो गया (36 घंटे) — DONE · ', '✓ DONE (last 36 h) · ') + done.length + '</h2></summary>' + done.map(orderCard).join('') + '</details>';
     $('#tab-orders').innerHTML = h;
     $('#badge').innerHTML = news.length ? '<span class="badge">' + news.length + '</span>' : '';
     document.title = (news.length ? '(' + news.length + ') ' : '') + 'HON Kitchen · रसोई';
@@ -390,7 +405,7 @@
     return api('/api/orders').then(function (j) {
       var was = state.captain;
       state.skew = j.now - Date.now(); state.orders = j.orders; state.off = j.off; state.captain = j.captain;
-      if (was && was !== j.captain && j.captain !== me) say('👑 अब ' + (WHO_HI[j.captain] || j.captain) + ' कप्तान हैं');
+      if (was && was !== j.captain && j.captain !== me) say(L('👑 अब ' + nm(j.captain) + ' कप्तान हैं', '👑 ' + nm(j.captain) + ' is now captain'));
       if (!$('#sheet').hidden && !isCap()) closeEditor();
       paintOrders(); if (state.tab === 'menu') paintMenu();
     }).catch(fail);
@@ -399,10 +414,12 @@
     var b = e.target.closest('[data-act]'); if (!b) return;
     var id = +b.getAttribute('data-id'), act = b.getAttribute('data-act');
     if (act === 'edit') return openEditor(state.orders.find(function (o) { return o.id === id; }) || state.billOrders[id]);
+    if (act === 'delete' && !window.confirm(L('ऑर्डर #' + id + ' हटाएं? यह कहीं नहीं दिखेगा।', 'Delete order #' + id + '? It will disappear from the app.'))) return;
     b.disabled = true;
     myEndpoint().then(function (ep) { return api('/api/orders/' + id + '/' + act, { method: 'POST', body: { endpoint: ep } }); }).then(function (o) {
+      if (act === 'delete') { state.orders = state.orders.filter(function (x) { return x.id !== id; }); paintOrders(); if (state.tab === 'stays') loadStays(); return say(L('✓ हटा दिया', '✓ Deleted')); }
       replaceOrder(o);
-      say(act === 'ack' ? '✓ ठीक है' : act === 'served' ? '✓ परोस दिया' : '✓');
+      say(act === 'ack' ? L('✓ ठीक है', '✓ Got it') : act === 'served' ? L('✓ परोस दिया', '✓ Served') : '✓');
     }).catch(fail).then(function () { b.disabled = false; });
   });
   function replaceOrder(o) {
@@ -429,22 +446,22 @@
   function timeVal(ms) { var p = parts(ms); return (p.h < 10 ? '0' : '') + p.h + ':' + (p.m < 10 ? '0' : '') + p.m; }
   function paintEditor() {
     var dayK = parts(ed.serveAt).key, today = parts(nowMs()).key, tmr = parts(nowMs() + 864e5).key;
-    var h = '<h3>' + (ed.id ? 'ऑर्डर #' + ed.id + ' बदलें <span class="en">Edit order</span>' : 'आइटम जोड़ें <span class="en">Add to ' + esc(ed.stay.src || 'stay') + '</span>') + '</h3>';
+    var h = '<h3>' + (ed.id ? B('ऑर्डर #' + ed.id + ' बदलें ', EN ? 'Edit order #' + ed.id : 'Edit order') : B('आइटम जोड़ें ', 'Add to ' + esc(ed.stay.src || 'stay'))) + '</h3>';
     h += ed.items.map(function (i, n) {
-      return '<div class="ed"><div class="n">' + esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '') + '</div>' +
+      return '<div class="ed"><div class="n">' + (EN ? esc(i.name) : esc(i.hi) + (i.hi !== i.name ? '<span class="en">' + esc(i.name) + '</span>' : '')) + '</div>' +
         '<span class="en">₹</span><input class="price" inputmode="numeric" data-price="' + n + '" value="' + i.price + '" aria-label="Price for one">' +
         '<div class="step"><button data-q="' + n + '" data-d="-1" aria-label="एक कम">−</button><span>' + i.qty + '</span><button data-q="' + n + '" data-d="1" aria-label="एक और">+</button></div>' +
         '<button class="x" data-rm="' + n + '" aria-label="हटाएं">✕</button></div>';
-    }).join('') || '<div class="empty" style="padding:16px">कुछ नहीं — add an item below</div>';
-    h += '<div class="total"><span>कुल <span class="en">Total</span></span><span>' + rs(edTotal()) + '</span></div>';
-    h += '<button class="btn ghost" id="ed-add" style="width:100%">+ मेन्यू से जोड़ें <span class="en">Add from menu</span></button><div id="ed-pick"></div>';
-    h += '<label class="f">अपना आइटम <span class="en">Something not on the menu</span></label><div class="two"><input class="inp" id="ed-cname" placeholder="जैसे: अदरक चाय"><input class="inp" id="ed-cprice" inputmode="numeric" placeholder="₹" style="max-width:90px"><button class="btn ghost small" id="ed-cadd">+</button></div>';
-    h += '<label class="f">कब परोसना है <span class="en">Serve at</span></label><div class="seg" id="ed-day"><button data-day="' + today + '" aria-pressed="' + (dayK === today) + '">आज</button><button data-day="' + tmr + '" aria-pressed="' + (dayK === tmr) + '">कल</button></div>' +
+    }).join('') || '<div class="empty" style="padding:16px">' + L('कुछ नहीं — add an item below', 'Nothing yet — add an item below') + '</div>';
+    h += '<div class="total"><span>' + B('कुल ', 'Total') + '</span><span>' + rs(edTotal()) + '</span></div>';
+    h += '<button class="btn ghost" id="ed-add" style="width:100%">' + B('+ मेन्यू से जोड़ें ', '+ Add from menu') + '</button><div id="ed-pick"></div>';
+    h += '<label class="f">' + B('अपना आइटम ', 'Something not on the menu') + '</label><div class="two"><input class="inp" id="ed-cname" placeholder="' + L('जैसे: अदरक चाय', 'e.g. ginger chai') + '"><input class="inp" id="ed-cprice" inputmode="numeric" placeholder="₹" style="max-width:90px"><button class="btn ghost small" id="ed-cadd">+</button></div>';
+    h += '<label class="f">' + B('कब परोसना है ', 'Serve at') + '</label><div class="seg" id="ed-day"><button data-day="' + today + '" aria-pressed="' + (dayK === today) + '">' + L('आज', 'Today') + '</button><button data-day="' + tmr + '" aria-pressed="' + (dayK === tmr) + '">' + L('कल', 'Tomorrow') + '</button></div>' +
       '<input class="inp" type="time" id="ed-time" value="' + timeVal(ed.serveAt) + '" style="margin-top:8px">';
-    h += '<label class="f">नोट <span class="en">Note</span></label><textarea class="inp" id="ed-note" rows="2">' + esc(ed.note) + '</textarea>';
-    if (!ed.id) h += '<label class="f">अभी की स्थिति <span class="en">Status</span></label><div class="seg" id="ed-served"><button data-s="1" aria-pressed="' + !!ed.served + '">दे दिया <span class="en">Already served</span></button><button data-s="0" aria-pressed="' + !ed.served + '">बनाना है <span class="en">To make</span></button></div>';
-    h += '<div class="row"><button class="btn" id="ed-save">सेव करें<span class="en">Save</span></button><button class="btn ghost" id="ed-close">बंद<span class="en">Close</span></button></div>';
-    if (ed.id && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" id="ed-cancel" style="flex:1;color:var(--red)">ऑर्डर रद्द करें — Cancel order</button></div>';
+    h += '<label class="f">' + B('नोट ', 'Note') + '</label><textarea class="inp" id="ed-note" rows="2">' + esc(ed.note) + '</textarea>';
+    if (!ed.id) h += '<label class="f">' + B('अभी की स्थिति ', 'Status') + '</label><div class="seg" id="ed-served"><button data-s="1" aria-pressed="' + !!ed.served + '">' + B('दे दिया ', 'Already served') + '</button><button data-s="0" aria-pressed="' + !ed.served + '">' + B('बनाना है ', 'To make') + '</button></div>';
+    h += '<div class="row"><button class="btn" id="ed-save">' + B('सेव करें', 'Save') + '</button><button class="btn ghost" id="ed-close">' + B('बंद', 'Close') + '</button></div>';
+    if (ed.id && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" id="ed-cancel" style="flex:1;color:var(--red)">' + L('ऑर्डर रद्द करें — Cancel order', 'Cancel order') + '</button></div>';
     $('#panel').innerHTML = h;
   }
   function readTime() {
@@ -468,28 +485,28 @@
     if (t.id === 'ed-add') {
       var n = 0;
       $('#ed-pick').innerHTML = '<div class="pick">' + state.menu.map(function (s) {
-        return '<div class="sec">' + esc(s.t) + '</div>' + s.items.map(function (i) { return '<button data-menu="' + (n++) + '"><span>' + esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span></span><span>' + rs(i.price) + '</span></button>'; }).join('');
+        return '<div class="sec">' + esc(s.t) + '</div>' + s.items.map(function (i) { return '<button data-menu="' + (n++) + '"><span>' + (EN ? esc(i.name) : esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span>') + '</span><span>' + rs(i.price) + '</span></button>'; }).join('');
       }).join('') + '</div>';
       return;
     }
     if (t.id === 'ed-cadd') {
       var name = $('#ed-cname').value.trim(), price = Math.round(+$('#ed-cprice').value);
-      if (!name || !(price >= 0)) return say('नाम और दाम डालें — name and price');
+      if (!name || !(price >= 0)) return say(L('नाम और दाम डालें — name and price', 'Add a name and price'));
       keepFields(); ed.items.push({ name: name, hi: name, qty: 1, price: price }); return paintEditor();
     }
     if (t.closest('#ed-close')) return closeEditor();
     if (t.closest('#ed-cancel')) {
-      if (!window.confirm('ऑर्डर #' + ed.id + ' रद्द करें? Cancel this order?')) return;
-      return api('/api/orders/' + ed.id + '/cancel', { method: 'POST' }).then(function (o) { closeEditor(); replaceOrder(o); say('रद्द — cancelled'); }).catch(fail);
+      if (!window.confirm(L('ऑर्डर #' + ed.id + ' रद्द करें? Cancel this order?', 'Cancel order #' + ed.id + '?'))) return;
+      return api('/api/orders/' + ed.id + '/cancel', { method: 'POST' }).then(function (o) { closeEditor(); replaceOrder(o); say(L('रद्द — cancelled', 'Cancelled')); }).catch(fail);
     }
     if (t.closest('#ed-save')) {
       keepFields();
-      if (!ed.items.length) return say('कम से कम एक आइटम — at least one item');
+      if (!ed.items.length) return say(L('कम से कम एक आइटम — at least one item', 'Add at least one item'));
       var sb = t.closest('#ed-save'); sb.disabled = true;
       var req = ed.id
         ? api('/api/orders/' + ed.id, { method: 'PUT', body: { items: ed.items, serveAt: ed.timeTouched ? ed.serveAt : null, note: ed.note } })
         : api('/api/staff-order', { method: 'POST', body: { stayUid: ed.stay.uid.indexOf('none-') === 0 ? null : ed.stay.uid, noStay: ed.stay.uid.indexOf('none-') === 0, items: ed.items, serveAt: ed.serveAt, note: ed.note, served: ed.served } });
-      return req.then(function (o) { closeEditor(); replaceOrder(o); say('✓ सेव हो गया — saved'); }).catch(function (e) { sb.disabled = false; fail(e); });
+      return req.then(function (o) { closeEditor(); replaceOrder(o); say(L('✓ सेव हो गया — saved', '✓ Saved')); }).catch(function (e) { sb.disabled = false; fail(e); });
     }
   });
   $('#panel').addEventListener('input', function (e) { if (e.target.id === 'ed-time' && ed) ed.timeTouched = true; });
@@ -510,28 +527,28 @@
       if (!s.orders.length && !s.current) return;
       s.orders.forEach(function (o) { state.billOrders[o.id] = o; });
       var rows = s.orders.map(function (o) {
-        return '<tr class="bx"' + (isCap() ? ' data-act="edit" data-id="' + o.id + '"' : '') + '><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(i.hi); }).join(', ') +
-          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? ' · नया' : ' · बनाना है') + (o.by !== 'guest' ? ' · ' + WHO_HI[o.by] : '') + '</div></td><td>' + rs(o.total) + '</td></tr>';
+        return '<tr class="bx"' + (isCap() ? ' data-act="edit" data-id="' + o.id + '"' : '') + '><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(EN ? i.name : i.hi); }).join(', ') +
+          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div></td><td>' + rs(o.total) + '</td></tr>';
       }).join('');
-      var head = '<div class="top"><div><span class="src">' + esc(s.src || 'बिना बुकिंग') + '</span>' + (s.current ? '<span class="tag now">अभी यहाँ</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? 'कैश' : 'पेड') + ' ' + rs(s.paid.amount) + '</span>' : '') +
-        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + ' ऑर्डर</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + ' बाकी</div>' : '') + '</div></div>';
-      var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">अभी कोई ऑर्डर नहीं</div>') + (!isCap() ? '' :
-        '<div class="row"><button class="btn ghost small" data-add="' + idx + '" style="flex:1">+ आइटम जोड़ें <span class="en">Add</span></button>' +
-        (s.total ? (s.paid ? '<button class="btn ghost small" data-unpaid="' + idx + '">पेमेंट हटाएं</button>' : '<button class="btn ok small" data-paid="' + idx + '" style="flex:1">पैसे मिल गए <span class="en">Paid</span></button>') : '') + '</div>');
+      var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
+        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + L(' बाकी', ' due') + '</div>' : '') + '</div></div>';
+      var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') + (!isCap() ? '' :
+        '<div class="row"><button class="btn ghost small" data-add="' + idx + '" style="flex:1">' + B('+ आइटम जोड़ें ', '+ Add item') + '</button>' +
+        (s.total ? (s.paid ? '<button class="btn ghost small" data-unpaid="' + idx + '">' + L('पेमेंट हटाएं', 'Undo payment') + '</button>' : '<button class="btn ok small" data-paid="' + idx + '" style="flex:1">' + B('पैसे मिल गए ', 'Paid') + '</button>') : '') + '</div>');
       h += s.current || idx < 1
         ? '<div class="card stay">' + head + body + '</div>'
         : '<details class="card stay"><summary>' + head + '</summary>' + body + '</details>';
     });
-    $('#tab-stays').innerHTML = capBanner() + '<h2>बिल — FOOD BILL PER STAY</h2>' + (h || '<div class="empty">कोई स्टे नहीं</div>');
+    $('#tab-stays').innerHTML = capBanner() + '<h2>' + L('बिल — FOOD BILL PER STAY', 'FOOD BILL PER STAY') + '</h2>' + (h || '<div class="empty">' + L('कोई स्टे नहीं', 'No stays') + '</div>');
   }
   $('#tab-stays').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-add]'))) return openEditor(null, state.stays[+b.getAttribute('data-add')]);
     if ((b = e.target.closest('[data-paid]'))) {
       var s = state.stays[+b.getAttribute('data-paid')];
-      $('#panel').innerHTML = '<h3>पैसे मिल गए · ' + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + '</div>' +
-        '<label class="f">कितने मिले <span class="en">Amount</span></label><input class="inp" id="pd-amt" inputmode="numeric" value="' + s.total + '">' +
-        '<div class="row"><button class="btn ok" data-pay="upi">UPI</button><button class="btn ok" data-pay="cash">कैश</button><button class="btn ghost" id="ed-close">बंद</button></div>';
+      $('#panel').innerHTML = '<h3>' + L('पैसे मिल गए · ', 'Paid · ') + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + '</div>' +
+        '<label class="f">' + B('कितने मिले ', 'Amount') + '</label><input class="inp" id="pd-amt" inputmode="numeric" value="' + s.total + '">' +
+        '<div class="row"><button class="btn ok" data-pay="upi">UPI</button><button class="btn ok" data-pay="cash">' + L('कैश', 'Cash') + '</button><button class="btn ghost" id="ed-close">' + L('बंद', 'Close') + '</button></div>';
       $('#sheet').hidden = false;
       $('#panel').onclick = function (ev) {
         var p = ev.target.closest('[data-pay]'); if (!p) return;
@@ -542,7 +559,7 @@
     }
     if ((b = e.target.closest('[data-unpaid]'))) {
       var u = state.stays[+b.getAttribute('data-unpaid')];
-      if (!window.confirm('पेमेंट हटाएं?')) return;
+      if (!window.confirm(L('पेमेंट हटाएं?', 'Undo this payment?'))) return;
       api('/api/stays/paid', { method: 'POST', body: { stayUid: u.uid, undo: true } }).then(loadStays).catch(fail);
     }
   });
@@ -555,11 +572,12 @@
   }
   function paintMenu() {
     var offN = 0; state.menu.forEach(function (s) { s.items.forEach(function (i) { if (i.off) offN++; }); });
-    $('#tab-menu').innerHTML = capBanner() + '<h2>आज क्या नहीं मिलेगा — NOT AVAILABLE TODAY</h2><div class="meta" style="margin:0 4px 10px">बाकी सब मिलता है। जो आज नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे।<br><span class="en">Everything is on by default. Tick only what you can\'t make today.</span></div>' +
-      (offN ? '<div class="warn" style="margin:0 0 12px">आज ' + offN + ' चीज़ नहीं मिलेगी</div>' : '') +
+    $('#tab-menu').innerHTML = capBanner() + '<h2>' + L('आज क्या नहीं मिलेगा — NOT AVAILABLE TODAY', 'NOT AVAILABLE TODAY') + '</h2><div class="meta" style="margin:0 4px 10px">' + (EN ? 'Everything is on by default. Tick only what you can\'t make today; guests won\'t be able to order it.'
+        : 'बाकी सब मिलता है। जो आज नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे।<br><span class="en">Everything is on by default. Tick only what you can\'t make today.</span>') + '</div>' +
+      (offN ? '<div class="warn" style="margin:0 0 12px">' + L('आज ' + offN + ' चीज़ नहीं मिलेगी', offN + ' item' + (offN > 1 ? 's' : '') + ' off today') + '</div>' : '') +
       state.menu.map(function (s) {
         return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
-          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span></div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ आज नहीं' : '☐ आज नहीं') + '</button></div>';
+          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + ' <span class="en">' + rs(i.price) + '</span>' : esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span>') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('आज नहीं', 'Not today') + '</button></div>';
         }).join('') + '</div>';
       }).join('');
   }
@@ -572,31 +590,44 @@
   // ---------- me / settings ----------
   function paintMe() {
     alertState().then(function (st) {
-      var how = st === 'install' ? (isIOS ? 'iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।' : 'Chrome ⋮ → <b>Install app</b>.')
-        : st === 'denied' ? 'फ़ोन की Settings → Notifications → HON Kitchen → Allow. (Blocked in phone settings.)'
-        : st === 'unsupported' ? 'यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।' : '';
-      $('#tab-me').innerHTML = '<div class="card"><b>' + esc(WHO_HI[me] || me) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>' +
-        '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">टेस्ट अलर्ट भेजें<span class="en">Send a test alert to all phones</span></button>'
-          : st === 'off' ? '<button class="btn go" id="me-on">अलर्ट चालू करें<span class="en">Turn on alerts</span></button>' : '') + '</div>' +
+      var how = st === 'install' ? (isIOS ? L('iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।', 'iPhone: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, then open it from there.') : 'Chrome ⋮ → <b>Install app</b>.')
+        : st === 'denied' ? L('फ़ोन की Settings → Notifications → HON Kitchen → Allow. (Blocked in phone settings.)', 'Phone Settings → Notifications → HON Kitchen → Allow.')
+        : st === 'unsupported' ? L('यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।', 'This browser can\'t show alerts. Use Chrome (Android) or the home-screen app (iPhone).') : '';
+      $('#tab-me').innerHTML = '<div class="card">' + (EN ? 'Signed in as <b>' + esc(nm(me)) + '</b>' : '<b>' + esc(nm(me)) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>') +
+        '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">' + B('टेस्ट अलर्ट भेजें', 'Send a test alert to all phones') + '</button>'
+          : st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
         (how ? '<div class="tip">' + how + '</div>' : '') + '<div class="meta" id="me-subs"></div></div>' +
-        '<div class="card"><button class="btn ghost small" id="me-out">लॉग आउट <span class="en">Sign out</span></button></div>';
+        '<div class="card"><b>' + L('भाषा', 'Language') + '</b> <span class="en">' + L('सिर्फ़ इस फ़ोन के लिए · this phone only', 'this phone only') + '</span>' +
+        '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
+        '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
       api('/api/subs').then(function (j) {
         var by = {}; j.subs.forEach(function (s) { by[s.who] = (by[s.who] || 0) + 1; });
-        $('#me-subs').textContent = 'अलर्ट वाले फ़ोन: ' + (Object.keys(by).map(function (w) { return WHO_HI[w] + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || 'कोई नहीं');
+        $('#me-subs').textContent = L('अलर्ट वाले फ़ोन: ', 'Phones with alerts: ') + (Object.keys(by).map(function (w) { return nm(w) + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || L('कोई नहीं', 'none'));
       }).catch(function () {});
     });
   }
   $('#tab-me').addEventListener('click', function (e) {
     if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
-    if (e.target.closest('#me-test')) return api('/api/test-push', { method: 'POST' }).then(function (j) { say('भेजा — sent to ' + j.sent + ' phone(s)'); }).catch(fail);
-    if (e.target.closest('#me-out')) { if (window.confirm('लॉग आउट?')) logout(); }
+    if (e.target.closest('#me-test')) return api('/api/test-push', { method: 'POST' }).then(function (j) { say(L('भेजा — sent to ', 'Sent to ') + j.sent + ' phone(s)'); }).catch(fail);
+    if (e.target.closest('#me-out')) { if (window.confirm(L('लॉग आउट?', 'Sign out?'))) logout(); }
+    var lb = e.target.closest('[data-lang]');
+    if (lb) {
+      EN = lb.getAttribute('data-lang') === 'en';
+      store.set('hon-kitchen-lang', EN ? 'en' : 'hi');
+      paintShell(); paintChip(); paintMe(); paintOrders();
+      if (state.tab === 'stays' || state.stays.length) paintStays();
+      if (state.menu.length) paintMenu();
+      // this phone's alerts follow the same language
+      myEndpoint().then(function (ep) { if (ep) return api('/api/lang', { method: 'POST', body: { endpoint: ep, lang: EN ? 'en' : 'hi' } }); }).catch(function () {});
+      say(L('✓ भाषा बदली', '✓ English only'));
+    }
   });
 
   // ---------- start ----------
   var poll, tickT;
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
-    paintChip(); loadOrders(); ensureMenu().catch(function () {});
+    paintShell(); paintChip(); loadOrders(); ensureMenu().catch(function () {});
     clearInterval(poll);
     poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); } }, 15000);
     clearInterval(tickT);

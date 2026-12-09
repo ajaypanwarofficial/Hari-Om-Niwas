@@ -14,7 +14,8 @@
 //   GET  /api/vapid                   public key for turning on alerts
 //   POST /api/subscribe | /api/unsubscribe | /api/test-push
 //   GET  /api/orders                  open orders + the last 36 hours
-//   POST /api/orders/:id/(ack|served|cancel|reopen)
+//   POST /api/orders/:id/(ack|served|cancel|reopen|delete)   delete = only a cancelled order
+//   POST /api/lang                    this phone's alert language (hi/en)
 //   PUT  /api/orders/:id              { items, serveAt, note } edit; total is worked out again
 //   POST /api/staff-order             { stayUid, items, serveAt, note, served } add to a stay
 //   GET  /api/stays                   stays with their orders, totals and paid status
@@ -96,6 +97,14 @@ function hiTime(ms, ref) {
   const dd = istDate(ms), today = istDate(ref || now());
   const day = dd === today ? '' : dd === istDate((ref || now()) + 24 * HOUR) ? 'कल ' : dd + ' ';
   return day + part + ' ' + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' बजे';
+}
+
+// "tomorrow 7:40 pm" for phones set to English
+function enTime(ms, ref) {
+  const d = new Date(ms + IST), h = d.getUTCHours(), m = d.getUTCMinutes();
+  const dd = istDate(ms), today = istDate(ref || now());
+  const day = dd === today ? '' : dd === istDate((ref || now()) + 24 * HOUR) ? 'tomorrow ' : dd + ' ';
+  return day + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm');
 }
 
 // ---------- auth ----------
@@ -180,6 +189,7 @@ function staffItems(list) {
 const totalOf = (items) => items.reduce((n, i) => n + i.qty * i.price, 0);
 const notice = (items) => Math.max(0, ...items.map((i) => (MENU[i.name] || {}).notice || 0));
 const itemsHi = (items) => items.map((i) => i.qty + ' × ' + i.hi).join(', ');
+const itemsEn = (items) => items.map((i) => i.qty + ' × ' + i.name).join(', ');
 
 // When the guest wants it, as a clock time.
 function serveTime(when, time, created, needH) {
@@ -216,7 +226,10 @@ async function pushAll(env, message, exceptEndpoint, onlyWho) {
   let sent = 0;
   await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint && (!onlyWho || onlyWho(s.who))).map(async (s) => {
     try {
-      const st = await sendPush(keys, s, message, 'mailto:stay@hariomniwas.in');
+      // phones set to English get the message's English text, when it has one
+      const { en, ...base } = message;   // never send both languages: keeps the payload small
+      const msg = s.lang === 'en' && en ? { ...base, ...en } : base;
+      const st = await sendPush(keys, s, msg, 'mailto:stay@hariomniwas.in');
       // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
       if ([400, 403, 404, 410].includes(st)) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(s.endpoint).run();
       else if (st < 300) { sent++; await env.DB.prepare('UPDATE subs SET last_ok = ? WHERE endpoint = ?').bind(now(), s.endpoint).run(); }
@@ -230,10 +243,16 @@ function orderPush(o, kind, captain) {
     : kind === 'repeat' ? '⏰ ऑर्डर #' + o.id + ' — अभी तक नहीं देखा'
     : kind === 'remind' ? '🍳 ऑर्डर #' + o.id + ' — 30 मिनट में परोसना है'
     : '🔔 नया ऑर्डर #' + o.id + ' · ₹' + o.total;
+  const titleEn = kind === 'escalate' ? '⚠️ Order #' + o.id + ' — captain (' + WHO[captain] + ') hasn\'t seen it'
+    : kind === 'repeat' ? '⏰ Order #' + o.id + ' — not seen yet'
+    : kind === 'remind' ? '🍳 Order #' + o.id + ' — serve in 30 minutes'
+    : '🔔 New order #' + o.id + ' · ₹' + o.total;
   const when = o.when_kind === 'now' ? 'अभी' : hiTime(o.serve_at);
+  const whenEn = o.when_kind === 'now' ? 'now' : enTime(o.serve_at);
   return {
     title,
     body: itemsHi(items) + '\nपरोसना: ' + when + (o.note_hi || o.note ? '\n“' + (o.note_hi || o.note) + '”' : ''),
+    en: { title: titleEn, body: itemsEn(items) + '\nServe: ' + whenEn + (o.note ? '\n“' + o.note + '”' : '') },
     tag: 'order-' + o.id,
     url: '/kitchen/#o' + o.id,
     loud: true,
@@ -287,7 +306,7 @@ async function guestStatus(req, env, id, url) {
   const o = await getOrder(env, id);
   if (!o || !same(url.searchParams.get('t') || '', o.token || '')) { await sleep(500); return json(req, 404, { error: 'Not found.' }); }
   const v = view(o);
-  return json(req, 200, { id: v.id, status: v.status, serveAt: v.serveAt, items: v.items, total: v.total, seenAt: v.ackAt });
+  return json(req, 200, { id: v.id, status: v.status === 'deleted' ? 'cancelled' : v.status, serveAt: v.serveAt, items: v.items, total: v.total, seenAt: v.ackAt });
 }
 
 async function staffRoute(req, env, ctx, url, who) {
@@ -298,8 +317,13 @@ async function staffRoute(req, env, ctx, url, who) {
   if (p === '/api/subscribe' && m === 'POST') {
     const s = body.subscription || {};
     if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json(req, 400, { error: 'Bad subscription.' });
-    await env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, who, created, last_ok) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(s.endpoint, s.keys.p256dh, s.keys.auth, who, now(), now()).run();
+    await env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, who, created, last_ok, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(s.endpoint, s.keys.p256dh, s.keys.auth, who, now(), now(), body.lang === 'en' ? 'en' : 'hi').run();
+    return json(req, 200, { ok: true });
+  }
+  // This phone's language for its alerts (each phone chooses for itself; not a captain thing)
+  if (p === '/api/lang' && m === 'POST') {
+    await env.DB.prepare('UPDATE subs SET lang = ? WHERE endpoint = ? AND who = ?').bind(body.lang === 'en' ? 'en' : 'hi', String(body.endpoint || ''), who).run();
     return json(req, 200, { ok: true });
   }
   if (p === '/api/unsubscribe' && m === 'POST') {
@@ -307,7 +331,7 @@ async function staffRoute(req, env, ctx, url, who) {
     return json(req, 200, { ok: true });
   }
   if (p === '/api/test-push' && m === 'POST') {
-    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', tag: 'test', url: '/kitchen/', loud: true });
+    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', en: { title: '🔔 Test alert', body: WHO[who] + ' sent a test. Alerts are working.' }, tag: 'test', url: '/kitchen/', loud: true });
     return json(req, 200, { sent: n });
   }
   if (p === '/api/subs' && m === 'GET') {
@@ -325,24 +349,24 @@ async function staffRoute(req, env, ctx, url, who) {
         : await env.DB.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES ('captain', ?)").bind(who).run();
       if (!r.meta.changes) return json(req, 200, { captain: await captainOf(env) });
       await log(env, null, who, 'took over as captain from ' + captain);
-      ctx.waitUntil(pushAll(env, { title: '👑 अब ' + WHO_HI[who] + ' कप्तान हैं', body: WHO_HI[captain] + ' अब सिर्फ़ देख सकते हैं। Orders now ring on ' + WHO[who] + "'s phone.", tag: 'captain', url: '/kitchen/', loud: false }, body.endpoint).catch(() => {}));
+      ctx.waitUntil(pushAll(env, { title: '👑 अब ' + WHO_HI[who] + ' कप्तान हैं', body: WHO_HI[captain] + ' अब सिर्फ़ देख सकते हैं। Orders now ring on ' + WHO[who] + "'s phone.", en: { title: '👑 ' + WHO[who] + ' is now kitchen captain', body: WHO[captain] + ' can only view now. Orders ring on ' + WHO[who] + "'s phone." }, tag: 'captain', url: '/kitchen/', loud: false }, body.endpoint).catch(() => {}));
     }
     return json(req, 200, { captain: who });
   }
   // Everything below that changes something is for the captain only.
-  const changes = m !== 'GET' && !['/api/subscribe', '/api/unsubscribe', '/api/test-push'].includes(p);
+  const changes = m !== 'GET' && !['/api/subscribe', '/api/unsubscribe', '/api/test-push', '/api/lang'].includes(p);
   if (changes && who !== captain) return json(req, 403, { error: 'सिर्फ़ कप्तान बदल सकते हैं — only the captain (' + WHO_HI[captain] + ') can change this. Tap “मुझे कप्तान बनाओ” first.', captain });
 
   if (p === '/api/orders' && m === 'GET') {
-    const r = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') OR created > ? OR served_at > ? ORDER BY serve_at")
+    const r = (await env.DB.prepare("SELECT * FROM orders WHERE status != 'deleted' AND (status IN ('new','ack') OR created > ? OR served_at > ?) ORDER BY serve_at")
       .bind(now() - 36 * HOUR, now() - 36 * HOUR).all()).results;
     return json(req, 200, { now: now(), captain, orders: r.map(view), off: await offList(env) });
   }
 
-  let mm = p.match(/^\/api\/orders\/(\d+)(?:\/(ack|served|cancel|reopen))?$/);
+  let mm = p.match(/^\/api\/orders\/(\d+)(?:\/(ack|served|cancel|reopen|delete))?$/);
   if (mm) {
     const id = +mm[1], act = mm[2], o = await getOrder(env, id);
-    if (!o) return json(req, 404, { error: 'No such order.' });
+    if (!o || o.status === 'deleted') return json(req, 404, { error: 'No such order.' });
     if (act && m === 'POST') {
       const t = now();
       if (act === 'ack') {
@@ -352,12 +376,15 @@ async function staffRoute(req, env, ctx, url, who) {
         await env.DB.prepare("UPDATE orders SET status = CASE WHEN status = 'new' THEN 'ack' ELSE status END, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?), acks = json_set(COALESCE(acks, '{}'), '$.' || ?, ?) WHERE id = ?")
           .bind(who, t, who, t, id).run();
         // A quiet note to the others; same tag, so it replaces the order's ringing alert on their phones.
-        ctx.waitUntil(pushAll(env, { title: '✓ ' + WHO_HI[who] + ' ने ऑर्डर #' + id + ' देख लिया', body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
+        ctx.waitUntil(pushAll(env, { title: '✓ ' + WHO_HI[who] + ' ने ऑर्डर #' + id + ' देख लिया', body: itemsHi(JSON.parse(o.items)), en: { title: '✓ ' + WHO[who] + ' saw order #' + id, body: itemsEn(JSON.parse(o.items)) }, tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
       } else if (act === 'served') {
         await env.DB.prepare("UPDATE orders SET status = 'served', served_by = ?, served_at = ?, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?) WHERE id = ?").bind(who, t, who, t, id).run();
-        ctx.waitUntil(pushAll(env, { title: '✅ ऑर्डर #' + id + ' परोस दिया — ' + WHO_HI[who], body: itemsHi(JSON.parse(o.items)), tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
+        ctx.waitUntil(pushAll(env, { title: '✅ ऑर्डर #' + id + ' परोस दिया — ' + WHO_HI[who], body: itemsHi(JSON.parse(o.items)), en: { title: '✅ Order #' + id + ' served — ' + WHO[who], body: itemsEn(JSON.parse(o.items)) }, tag: 'order-' + id, url: '/kitchen/#o' + id, loud: false }, body.endpoint));
       } else if (act === 'cancel') {
         await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(id).run();
+      } else if (act === 'delete') {
+        if (o.status !== 'cancelled') return json(req, 400, { error: 'पहले रद्द करें — cancel the order first, then delete it.' });
+        await env.DB.prepare("UPDATE orders SET status = 'deleted' WHERE id = ? AND status = 'cancelled'").bind(id).run();
       } else if (act === 'reopen') {
         await env.DB.prepare("UPDATE orders SET status = 'ack', served_at = NULL, served_by = NULL, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?), alerts = ? WHERE id = ?").bind(who, t, MAX_ALERTS, id).run();
       }
@@ -414,7 +441,7 @@ async function staffRoute(req, env, ctx, url, who) {
   if (p === '/api/stays' && m === 'GET') {
     const cal = await calendar(env), today = istDate(now());
     const since = istDate(now() - 45 * 24 * HOUR);
-    const orders = (await env.DB.prepare("SELECT * FROM orders WHERE status != 'cancelled' AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
+    const orders = (await env.DB.prepare("SELECT * FROM orders WHERE status NOT IN ('cancelled','deleted') AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
       .bind(since, now() - 45 * 24 * HOUR).all()).results.map(view);
     const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid').all()).results || []).map((x) => [x.stay_uid, x]));
     const map = new Map();
