@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:15:27.544Z",
+  "generatedAt": "2026-12-09T18:30:30.822Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -7,8 +7,7 @@
       "name": "Airbnb",
       "key": "airbnb",
       "ok": true,
-      "count": 9,
-      "ignoredBlocks": 1
+      "count": 8
     },
     {
       "name": "Booking.com",
@@ -284,16 +283,6 @@
       "end": "2026-12-08",
       "allDay": true,
       "nights": 2
-    },
-    {
-      "uid": "1418fb94e984-7216468d9d4580773a9ca7b9e0aaa9d5@airbnb.com",
-      "source": "airbnb",
-      "sourceName": "Airbnb",
-      "summary": "Reserved",
-      "start": "2026-12-10",
-      "end": "2026-12-11",
-      "allDay": true,
-      "nights": 1
     },
     {
       "uid": "1418fb94e984-5904e8d40f013bc02e69425598a00833@airbnb.com",
