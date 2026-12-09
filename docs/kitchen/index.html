@@ -566,18 +566,18 @@
   // the paid sheet sets its own onclick; clear it whenever the editor opens
   var _open = openEditor; openEditor = function (o, s) { $('#panel').onclick = null; _open(o, s); };
 
-  // ---------- menu: what we can't make today ----------
+  // ---------- menu: what we can't make right now (stays off until unticked) ----------
   function loadMenu() {
     return api('/api/menu').then(function (j) { state.menu = j.sections; paintMenu(); }).catch(fail);
   }
   function paintMenu() {
     var offN = 0; state.menu.forEach(function (s) { s.items.forEach(function (i) { if (i.off) offN++; }); });
-    $('#tab-menu').innerHTML = capBanner() + '<h2>' + L('आज क्या नहीं मिलेगा — NOT AVAILABLE TODAY', 'NOT AVAILABLE TODAY') + '</h2><div class="meta" style="margin:0 4px 10px">' + (EN ? 'Everything is on by default. Tick only what you can\'t make today; guests won\'t be able to order it.'
-        : 'बाकी सब मिलता है। जो आज नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे।<br><span class="en">Everything is on by default. Tick only what you can\'t make today.</span>') + '</div>' +
-      (offN ? '<div class="warn" style="margin:0 0 12px">' + L('आज ' + offN + ' चीज़ नहीं मिलेगी', offN + ' item' + (offN > 1 ? 's' : '') + ' off today') + '</div>' : '') +
+    $('#tab-menu').innerHTML = capBanner() + '<h2>' + L('अभी क्या नहीं मिलेगा — NOT AVAILABLE', 'NOT AVAILABLE') + '</h2><div class="meta" style="margin:0 4px 10px">' + (EN ? 'Everything is on by default. Tick only what you can\'t make right now; guests won\'t be able to order it. It stays off until you untick it.'
+        : 'बाकी सब मिलता है। जो अभी नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे। जब तक हटाएं नहीं, बंद रहेगा।<br><span class="en">Everything is on by default. Tick only what you can\'t make right now. It stays off until you untick it.</span>') + '</div>' +
+      (offN ? '<div class="warn" style="margin:0 0 12px">' + L(offN + ' चीज़ अभी नहीं मिलेगी', offN + ' item' + (offN > 1 ? 's' : '') + ' not available') + '</div>' : '') +
       state.menu.map(function (s) {
         return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
-          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + ' <span class="en">' + rs(i.price) + '</span>' : esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span>') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('आज नहीं', 'Not today') + '</button></div>';
+          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + ' <span class="en">' + rs(i.price) + '</span>' : esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span>') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('अभी नहीं', 'Not available') + '</button></div>';
         }).join('') + '</div>';
       }).join('');
   }

@@ -847,7 +847,7 @@ var NEAR = [
     if (last && Date.now() - last.at < 36 * 3600 * 1000 && Date.now() < last.serveAt + 6 * 3600 * 1000) checkOrder(last);
   } catch (e) {}
 
-  // ---- dishes we can't make today ----
+  // ---- dishes we can't make right now (stay off until the kitchen turns them back on) ----
   function loadOff() {
     if (!window.fetch) return;
     fetch(KITCHEN_API + '/api/menu', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
@@ -857,7 +857,7 @@ var NEAR = [
         var i = +row.getAttribute('data-i'), name = flat[i][0], isOff = !!off[name], b = row.querySelector('b');
         row.classList.toggle('off', isOff);
         var tag = row.querySelector('.nt'); if (tag) tag.remove();
-        if (isOff) { b.insertAdjacentHTML('afterend', '<span class="nt">Not today</span>'); if (qty[i]) { qty[i] = 0; row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; } }
+        if (isOff) { b.insertAdjacentHTML('afterend', '<span class="nt">Not available right now</span>'); if (qty[i]) { qty[i] = 0; row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; } }
       });
       sum();
     }).catch(function () {});
