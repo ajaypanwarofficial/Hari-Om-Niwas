@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T01:00:29.702Z",
+  "generatedAt": "2026-12-10T08:06:48.307Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -33,7 +33,7 @@
       "name": "Blocked by you",
       "key": "manual",
       "ok": true,
-      "count": 9
+      "count": 10
     }
   ],
   "bookings": [
@@ -284,6 +284,17 @@
       "end": "2026-12-08",
       "allDay": true,
       "nights": 2
+    },
+    {
+      "uid": "manual-2026-12-10-2026-12-10",
+      "source": "manual",
+      "sourceName": "Blocked",
+      "kind": "direct",
+      "summary": "Direct booking",
+      "start": "2026-12-10",
+      "end": "2026-12-11",
+      "allDay": true,
+      "nights": 1
     },
     {
       "uid": "1418fb94e984-5904e8d40f013bc02e69425598a00833@airbnb.com",
