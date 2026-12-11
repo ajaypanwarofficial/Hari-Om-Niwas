@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-11T05:45:31.708Z",
+  "generatedAt": "2026-12-11T06:00:28.146Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
     {
       "name": "Airbnb",
       "key": "airbnb",
-      "ok": false,
-      "error": "Timed out after 20s",
-      "carriedForward": 18
+      "ok": true,
+      "count": 7,
+      "ignoredBlocks": 1
     },
     {
       "name": "Booking.com",
