@@ -25,7 +25,7 @@
 // Secrets: KITCHEN_PIN (Ajay sets it: npx wrangler secret put KITCHEN_PIN).
 // The push (VAPID) key pair is made by the Worker on first use and kept in D1.
 
-import { MENU, SECTIONS } from './menu.js';
+import { MENU, SECTIONS, DETAILS } from './menu.js';
 import { vapidKeys, sendPush } from './push.js';
 
 const WHO = { mom: 'Mom', dad: 'Dad', ajay: 'Ajay', hon: 'HON phone' };
@@ -484,7 +484,7 @@ async function handle(req, env, ctx) {
   if (m === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   if (p === '/api/menu' && m === 'GET') {
     const off = await offList(env);
-    return json(req, 200, { sections: SECTIONS.map(([t, items]) => ({ t, items: items.map(([name, price, hi, n]) => ({ name, price, hi, notice: n || 0, off: off.includes(name) })) })) });
+    return json(req, 200, { sections: SECTIONS.map(([t, items]) => ({ t, items: items.map(([name, price, hi, n]) => ({ name, price, hi, notice: n || 0, d: DETAILS[name] || null, off: off.includes(name) })) })) });
   }
   if (p === '/api/order' && m === 'POST') return guestOrder(req, env, ctx);
   const g = p.match(/^\/api\/order\/(\d+)$/);
