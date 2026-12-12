@@ -181,6 +181,15 @@
   .placed p { margin: 6px 0; }
   .placed ul { list-style: none; padding: 0; margin: 12px 0; font-family: 'Work Sans', sans-serif; font-size: 15px; }
   .placed .btn { margin-top: 16px; }
+  .confirm { align-items: flex-end; padding: 0; }
+  .confirm .pbox { max-width: 520px; text-align: left; border-radius: 10px 10px 0 0; max-height: 92vh; overflow-y: auto; padding: 22px 18px calc(16px + env(safe-area-inset-bottom)); }
+  .confirm h3 { margin-top: 0; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .confirm ul li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .confirm .ctotal { display: flex; justify-content: space-between; font-family: 'Work Sans', sans-serif; font-size: 15px; border-top: 1px solid var(--sand); padding-top: 8px; }
+  .confirm .label { margin-top: 18px; }
+  .confirm .field { margin-top: 10px; }
+  .back-link { display: block; width: 100%; margin-top: 8px; padding: 12px; background: none; border: none; color: var(--faint); font: inherit; font-size: 15px; cursor: pointer; }
   .sent { margin-top: 22px; padding: 14px 16px; }
   .sent h3 { margin: 0 0 4px; font-family: 'Work Sans', sans-serif; font-weight: 500; font-size: 16px; color: var(--heading); }
   .sent p { margin: 4px 0; font-size: 15.5px; }
@@ -361,20 +370,9 @@
     <p class="lede">Everything is made in our own kitchen, nothing sits ready under a lamp. Pick what you'd like, tell us when, and send it — it rings straight in our kitchen.</p>
     <div class="menu" id="menu"></div>
 
-    <p class="label">When would you like it?</p>
-    <div class="when" id="when">
-      <button class="pill" aria-pressed="true" data-when="Now, please">Now</button>
-      <button class="pill" aria-pressed="false" data-when="In about an hour">In 1 hour</button>
-      <button class="pill" aria-pressed="false" data-when="Breakfast tomorrow">Breakfast tomorrow</button>
-      <button class="pill" aria-pressed="false" data-when="time">Pick a time</button>
-    </div>
-    <input class="field" type="time" id="when-time" hidden aria-label="Time">
-    <input class="field" type="text" id="note" maxlength="200" placeholder="Anything else? Less spicy, aloo parantha, no sugar…">
-
     <div class="basket">
-      <p class="warn" id="warn" hidden></p>
       <div class="sum"><span id="count">Nothing picked yet</span><b id="total"></b></div>
-      <button class="btn" id="send" disabled><svg class="i"><use href="#i-bell"/></svg>Send order</button>
+      <button class="btn" id="review" disabled><svg class="i"><use href="#i-bell"/></svg>Review order</button>
     </div>
     <div class="card sent" id="sent" hidden aria-live="polite"></div>
   </section>
@@ -531,6 +529,26 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="placed confirm" id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-h">
+  <div class="pbox">
+    <h3 id="confirm-h">Your order</h3>
+    <ul id="confirm-items"></ul>
+    <p class="ctotal"><span>Total</span><b id="confirm-total"></b></p>
+    <p class="label">When would you like it?</p>
+    <div class="when" id="when">
+      <button class="pill" aria-pressed="false" data-when="Now, please">Now</button>
+      <button class="pill" aria-pressed="false" data-when="In about an hour">In 1 hour</button>
+      <button class="pill" aria-pressed="false" data-when="Breakfast tomorrow">Breakfast tomorrow</button>
+      <button class="pill" aria-pressed="false" data-when="time">Pick a time</button>
+    </div>
+    <input class="field" type="time" id="when-time" hidden aria-label="Time">
+    <input class="field" type="text" id="note" maxlength="200" placeholder="Anything else? Less spicy, no sugar…">
+    <p class="warn" id="warn" hidden></p>
+    <button class="btn" id="send" disabled><svg class="i"><use href="#i-bell"/></svg>Choose when you would like it</button>
+    <button class="back-link" id="confirm-back" type="button">Back to the menu</button>
+  </div>
+</div>
 
 <div class="placed" id="placed" hidden role="dialog" aria-modal="true" aria-labelledby="placed-h">
   <div class="pbox">
@@ -728,18 +746,18 @@ var NEAR = [
     qty[i] = Math.max(0, Math.min(20, (qty[i] || 0) + +b.getAttribute('data-d')));
     row.querySelector('.step span').textContent = qty[i];
     row.classList.toggle('on', qty[i] > 0);
-    sendErr = ''; sum();
+    sendErr = ''; sendLocked = false; sum();
   });
-  var when = 'Now, please';
+  var when = '';   // no default: the guest picks it in the confirm sheet
   $('#when').addEventListener('click', function (e) {
     var b = e.target.closest('[data-when]'); if (!b) return;
     $$('#when [data-when]').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
     when = b.getAttribute('data-when');
     $('#when-time').hidden = when !== 'time';
     if (when === 'time') $('#when-time').focus();
-    sendErr = ''; sum();
+    sendErr = ''; sendLocked = false; sum();
   });
-  $('#when-time').addEventListener('input', function () { sendErr = ''; sum(); });
+  $('#when-time').addEventListener('input', function () { sendErr = ''; sendLocked = false; sum(); });
   function whenText() {
     if (when !== 'time') return when;
     var v = $('#when-time').value; if (!v) return 'At a time I will tell you';
@@ -752,7 +770,11 @@ var NEAR = [
     list.forEach(function (x) { n += x.n; total += x.n * x.it[1]; if (x.it[3]) need = Math.max(need, parseInt(x.it[3], 10)); });
     $('#count').textContent = n ? n + (n === 1 ? ' item' : ' items') : 'Nothing picked yet';
     $('#total').textContent = n ? rupee(total) : '';
-    $('#send').disabled = !n || sending || (when === 'time' && !$('#when-time').value);
+    $('#review').disabled = !n;
+    if (!$('#confirm').hidden && !sending) { if (!n) { closeConfirm(true); } else renderConfirm(list); }
+    var ready = !!when && !(when === 'time' && !$('#when-time').value);
+    $('#send').disabled = !n || sending || !ready || sendLocked;
+    if (!sending) $('#send').lastChild.textContent = sendLocked ? 'Not sure it went through' : ready ? 'Confirm & send to kitchen' : (when === 'time' ? 'Pick a time first' : 'Choose when you would like it');
     var warn = '';
     var soon = when === 'Now, please' || (when === 'In about an hour' && need > 1);
     if (when === 'time' && $('#when-time').value) { var tp = $('#when-time').value.split(':'), now = new Date(), at = new Date(); at.setHours(+tp[0], +tp[1], 0, 0); if (at < now) at.setDate(at.getDate() + 1); soon = at - now < need * 3600 * 1000; }
@@ -760,7 +782,7 @@ var NEAR = [
     if (sendErr) { $('#warn').innerHTML = esc(sendErr) + ' <a href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener">Send on WhatsApp instead</a>'; $('#warn').hidden = false; return; }
     $('#warn').textContent = warn; $('#warn').hidden = !warn;
   }
-  var sending = false, sendErr = '';
+  var sending = false, sendErr = '', sendLocked = false;
   function waOrder(list, note) {
     var total = 0, lines = list.map(function (x) { total += x.n * x.it[1]; return '• ' + x.n + ' × ' + x.it[0] + ' — ' + rupee(x.n * x.it[1]); });
     return 'Hi! Food order from upstairs' + (ROOM ? ' (' + ROOM + ')' : '') + ':\n\n' + lines.join('\n') + '\n\nTotal: ' + rupee(total) + '\nWhen: ' + whenText() + (note ? '\nNote: ' + note : '');
@@ -768,19 +790,21 @@ var NEAR = [
   function clearPicks() {
     qty = {};
     $$('#menu .item[data-i]').forEach(function (row) { row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; });
-    $('#note').value = ''; sum();
+    $('#note').value = '';
+    when = ''; $$('#when [data-when]').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+    $('#when-time').value = ''; $('#when-time').hidden = true; sum();
   }
   $('#send').addEventListener('click', function () {
     var list = picked(); if (!list.length) return;
     var note = $('#note').value.trim();
     // No room-tag key on this phone: the kitchen won't take it, so use WhatsApp as before.
-    if (!key || !window.fetch) { window.open(wa(waOrder(list, note)), '_blank', 'noopener'); return; }
-    var btn = $('#send'); sending = true; sendErr = ''; btn.disabled = true; btn.lastChild.textContent = 'Sending…';
+    if (!key || !window.fetch) { closeConfirm(true); window.open(wa(waOrder(list, note)), '_blank', 'noopener'); return; }
+    var btn = $('#send'); sending = true; sendErr = ''; sendLocked = false; btn.disabled = true; btn.lastChild.textContent = 'Sending…';
     var whenKey = when === 'Now, please' ? 'now' : when === 'In about an hour' ? '1h' : when === 'Breakfast tomorrow' ? 'breakfast' : 'time';
     var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
-    function done() { clearTimeout(tm); sending = false; btn.lastChild.textContent = 'Send order'; sum(); }
+    function done() { clearTimeout(tm); sending = false; sum(); }
     function unsure() {   // the kitchen may or may not have it: don't send twice on our own, let the guest choose
-      sendErr = 'We could not confirm the order reached the kitchen.'; done();
+      sendErr = 'We could not confirm the order reached the kitchen.'; sendLocked = true; done();
     }
     fetch(KITCHEN_API + '/api/order', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
@@ -792,16 +816,37 @@ var NEAR = [
         if (res.s === 200 && res.j.id) {
           var o = { id: res.j.id, t: res.j.token, at: Date.now(), serveAt: res.j.serveAt, now: whenKey === 'now', items: res.j.items, total: res.j.total };
           try { localStorage.setItem('hon-order', JSON.stringify(o)); } catch (e) {}
-          clearPicks(); done();
+          clearPicks(); done(); closeConfirm(true);
           try { showOrder(o, 'new'); placedBox(o); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
         } else if (res.s === 400) {
           sendErr = res.j.error || 'Something in the order is not right.'; done(); loadOff();
         } else if (res.s === 0 || res.s === 403 || res.s === 429) {
           // never reached the kitchen (offline / no key / too many): WhatsApp, as before
-          done(); say('Opening WhatsApp'); location.href = wa(waOrder(list, note));
+          done(); closeConfirm(true); say('Opening WhatsApp'); location.href = wa(waOrder(list, note));
         } else unsure();   // timed out or server error: it may already be in the kitchen
       });
   });
+
+  // ---- confirm sheet: order summary + when, then send ----
+  function renderConfirm(list) {
+    var total = 0;
+    $('#confirm-items').innerHTML = list.map(function (x) { total += x.n * x.it[1]; return '<li><span>' + x.n + ' × ' + esc(x.it[0]) + '</span><span>' + rupee(x.n * x.it[1]) + '</span></li>'; }).join('');
+    $('#confirm-total').textContent = rupee(total);
+  }
+  function openConfirm() {
+    if (!picked().length) return;
+    sendErr = ''; sendLocked = false; sum();
+    $('#confirm').hidden = false; document.body.style.overflow = 'hidden';
+    var first = $('#when [aria-pressed="true"]') || $('#when [data-when]'); if (first) first.focus();
+  }
+  function closeConfirm(force) {
+    if (sending && !force) return;
+    $('#confirm').hidden = true; document.body.style.overflow = '';
+  }
+  $('#review').addEventListener('click', openConfirm);
+  $('#confirm-back').addEventListener('click', function () { closeConfirm(); });
+  $('#confirm').addEventListener('click', function (e) { if (e.target.id === 'confirm') closeConfirm(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#confirm').hidden) closeConfirm(); });
 
   // ---- "Order placed" box the guest closes themselves ----
   function placedBox(o) {
@@ -924,6 +969,7 @@ var NEAR = [
   // ---- tiny hash router ----
   var views = $$('[data-view]');
   function route() {
+    if (!$('#confirm').hidden) closeConfirm(true);
     var h = location.hash.replace(/^#\/?/, ''), name = h.split('/')[0] || 'home';
     if (name === 'list') name = 'home';
     if (name === 'guide' && h.split('/')[1]) { name = showList(h.split('/')[1]) ? 'list' : 'guide'; }
