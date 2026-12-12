@@ -39,38 +39,32 @@ export const SECTIONS = [
   ]],
 ];
 
-// What's in each dish, for the kitchen app's menu tab: [guest menu text, word for word, as in docs/stay/index.html; Hindi for Mom].
-// Keep the English in step with the guest menu.
-const PARANTHA = ['Per piece, with dahi and ghar ka achaar.', 'एक पीस, साथ में दही और घर का अचार।'];
-const KANGRA = ['Leaf from the old gardens of Himachal. No milk needed.', 'हिमाचल के पुराने बागानों की पत्ती। दूध नहीं डालना।'];
-const TOAST = 'दो स्लाइस, सिर्फ़ आटे (होल व्हीट) की ब्रेड।';
-const KHICHIYA = ['Roasted, with onion, tomato and a squeeze of lime.', 'सिका हुआ, ऊपर प्याज़, टमाटर और नींबू।'];
+// What we serve with each dish, for the kitchen app's menu tab: [simple English, simple Hindi].
+// Plain facts only, so Mom knows what goes on the plate. Keep the contents in step with the guest menu
+// (MENU in docs/stay/index.html): if the guest menu promises it, it's listed here. Dishes whose name says it all have no line.
+const PARANTHA = ['1 piece, with dahi and achaar.', '1 परांठा, साथ में दही और अचार।'];
+const ROASTED = ['Roasted, topped with onion, tomato and lime.', 'सिका हुआ, ऊपर प्याज़, टमाटर और नींबू।'];
 export const DETAILS = {
-  'Chai': ['Adrak, a little masala, boiled the proper way. Sugar on the side.', 'अदरक, थोड़ा मसाला, अच्छे से उबली हुई। चीनी अलग से।'],
-  'Kangra tea (Green)': KANGRA,
-  'Kangra tea (Black)': KANGRA,
-  'Instant coffee, black': ['No judgement. Sometimes coffee is just coffee.', 'बिना दूध की इंस्टेंट कॉफ़ी।'],
-  'Instant coffee, milk': ['No judgement. Sometimes coffee is just coffee.', 'दूध वाली इंस्टेंट कॉफ़ी।'],
-  'AeroPress coffee': ['Freshly ground Indian beans. Clean and quick.', 'ताज़ी पिसी भारतीय कॉफ़ी बीन्स, एयरोप्रेस में।'],
-  'French Press coffee': ['Freshly ground Indian beans. Full and round.', 'ताज़ी पिसी भारतीय कॉफ़ी बीन्स, फ्रेंच प्रेस में।'],
+  'Chai': ['Adrak and a little masala. Sugar on the side.', 'अदरक और थोड़ा मसाला। चीनी अलग से।'],
+  'Kangra tea (Green)': ['No milk.', 'बिना दूध।'],
+  'Kangra tea (Black)': ['No milk.', 'बिना दूध।'],
+  'AeroPress coffee': ['Freshly ground beans.', 'ताज़ी पिसी कॉफ़ी।'],
+  'French Press coffee': ['Freshly ground beans.', 'ताज़ी पिसी कॉफ़ी।'],
   'Parantha (Aloo)': PARANTHA,
   'Parantha (Pyaaz)': PARANTHA,
   'Parantha (Mix)': PARANTHA,
-  'Poha': ['Flattened rice, peanuts, curry leaves, lime on the side.', 'पोहा, मूंगफली, करी पत्ता। नींबू साथ में अलग से।'],
-  'Upma': ['Soft, savoury, and better than its reputation.', 'नरम, नमकीन उपमा।'],
-  'Besan Chilla': ['Gram-flour pancakes with green chutney.', 'बेसन के चीले, हरी चटनी के साथ।'],
-  'Butter toast': ['Two slices, whole wheat bread only.', TOAST + ' मक्खन लगाकर।'],
-  'Plain toast': ['Two slices, whole wheat bread only.', TOAST],
-  'Ghar ki Thali': ['Sabji of the day, mixed dal, chawal, 4 roti, salad, achaar and papad.', 'आज की सब्ज़ी, मिक्स दाल, चावल, 4 रोटी, सलाद, अचार और पापड़।'],
-  'Jodhpur Thali': ['Sabjis of the day (gatta, rabodi, what the market gave us), Jodhpuri khichdi or rice, dal or kadhi, roti, papad or khichiya, boondi raita, ghar ka achaar, ghee gur churma.', 'आज की सब्ज़ियाँ (गट्टा, राबोड़ी, जो बाज़ार में मिला), जोधपुरी खिचड़ी या चावल, दाल या कढ़ी, रोटी, पापड़ या खीचिया, बूंदी रायता, घर का अचार, घी-गुड़ चूरमा।'],
-  'Dal Baati Churma': ['Eat until you feel good. That is the only correct portion.', 'दाल, बाटी, चूरमा — जितना मन करे उतना। मेहमान को पेट भर खिलाना है।'],
-  'Dal Dhokli': ['The underrated gem of Jodhpur. Soft wheat ribbons simmered in the dal.', 'आटे की नरम पट्टियाँ (ढोकली) दाल में पकी हुई।'],
-  'Dal Khichdi': ['Rice, dal, ghee, and not much else on purpose. With dahi and pickle.', 'चावल, दाल, घी — जान-बूझकर सादी। साथ में दही और अचार।'],
-  'Masala Khichiya': KHICHIYA,
-  'Masala Papad': KHICHIYA,
-  'Dal Chawal': ['The plainest good thing in this house.', 'सादा दाल चावल।'],
-  'Mix Veg Pakoda': ['Best with rain, chai, or no reason at all.', 'मिक्स सब्ज़ी के पकोड़े।'],
-  'Mineral water': ['One sealed bottle. Order as many as you like.', 'एक सील बंद पानी की बोतल।'],
+  'Poha': ['Peanuts and curry leaves. Lime on the side.', 'मूंगफली और करी पत्ता। नींबू अलग से।'],
+  'Besan Chilla': ['With green chutney.', 'हरी चटनी के साथ।'],
+  'Butter toast': ['2 slices, whole wheat bread, butter.', '2 स्लाइस, आटे की ब्रेड, मक्खन लगाकर।'],
+  'Plain toast': ['2 slices, whole wheat bread.', '2 स्लाइस, आटे की ब्रेड।'],
+  'Ghar ki Thali': ['Sabji of the day, mixed dal, rice, 4 roti, salad, achaar, papad.', 'आज की सब्ज़ी, मिक्स दाल, चावल, 4 रोटी, सलाद, अचार, पापड़।'],
+  'Jodhpur Thali': ['Sabjis of the day (gatta, rabodi), Jodhpuri khichdi or rice, dal or kadhi, roti, papad or khichiya, boondi raita, achaar, ghee-gur churma.', 'आज की सब्ज़ियाँ (गट्टा, राबोड़ी), जोधपुरी खिचड़ी या चावल, दाल या कढ़ी, रोटी, पापड़ या खीचिया, बूंदी रायता, अचार, घी-गुड़ चूरमा।'],
+  'Dal Baati Churma': ['Dal, baati and churma, as much as they want.', 'दाल, बाटी और चूरमा, जितना वे चाहें।'],
+  'Dal Dhokli': ['Wheat dhokli cooked in dal.', 'आटे की ढोकली, दाल में पकी हुई।'],
+  'Dal Khichdi': ['Rice, dal, ghee. With dahi and achaar.', 'चावल, दाल, घी। साथ में दही और अचार।'],
+  'Masala Khichiya': ROASTED,
+  'Masala Papad': ROASTED,
+  'Mineral water': ['1 sealed bottle.', '1 सील बंद बोतल।'],
 };
 
 export const MENU = Object.create(null);

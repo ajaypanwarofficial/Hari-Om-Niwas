@@ -87,7 +87,6 @@
   .mi .n { flex: 1; font-size: 18px; }
   .mi.off .n { text-decoration: line-through; color: var(--faint); }
   .mi .d { font-size: 15px; color: var(--teak); margin-top: 4px; line-height: 1.35; }
-  .mi .d .en { display: block; font-size: 13px; margin-top: 2px; }
   .switch { border: 1px solid var(--sand); background: var(--card); border-radius: 99px; padding: 8px 12px; font-size: 14px; min-width: 120px; }
   .mi.off .switch { background: var(--red); color: #fff; border-color: var(--red); }
 
@@ -580,7 +579,7 @@
       state.menu.map(function (s) {
         return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
           return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + ' <span class="en">' + rs(i.price) + '</span>' : esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span>') +
-            (i.d ? '<div class="d">' + (EN ? esc(i.d[0]) : esc(i.d[1]) + '<span class="en">' + esc(i.d[0]) + '</span>') + '</div>' : '') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('अभी नहीं', 'Not available') + '</button></div>';
+            (i.d ? '<div class="d">' + esc(EN ? i.d[0] : i.d[1]) + '</div>' : '') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('अभी नहीं', 'Not available') + '</button></div>';
         }).join('') + '</div>';
       }).join('');
   }
