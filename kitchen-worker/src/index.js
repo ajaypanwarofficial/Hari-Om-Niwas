@@ -455,7 +455,8 @@ async function staffRoute(req, env, ctx, url, who) {
     }
     const stays = [...map.values()].map((s) => ({
       ...s, total: s.orders.reduce((n, o) => n + o.total, 0),
-      current: s.start <= today && today <= s.end, paid: paid[s.uid] || null,
+      // "here now" = checked in: from check-in (12 noon) on arrival day to 12 noon on checkout day (checkout 10 am + a little grace)
+      current: now() >= Date.parse(s.start + 'T12:00:00+05:30') && now() < Date.parse(s.end + 'T12:00:00+05:30'), paid: paid[s.uid] || null,
     })).sort((a, b) => (b.current - a.current) || (b.start < a.start ? -1 : 1));
     return json(req, 200, { today, stays });
   }
