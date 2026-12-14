@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T21:30:34.670Z",
+  "generatedAt": "2026-12-14T21:45:48.007Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -7,7 +7,7 @@
       "name": "Airbnb",
       "key": "airbnb",
       "ok": false,
-      "error": "HTTP 503",
+      "error": "Timed out after 20s",
       "carriedForward": 19
     },
     {
