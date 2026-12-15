@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T21:53:42.457Z",
+  "generatedAt": "2026-12-15T04:22:16.264Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -7,7 +7,8 @@
       "name": "Airbnb",
       "key": "airbnb",
       "ok": true,
-      "count": 8
+      "count": 7,
+      "ignoredBlocks": 1
     },
     {
       "name": "Booking.com",
@@ -32,7 +33,7 @@
       "name": "Blocked by you",
       "key": "manual",
       "ok": true,
-      "count": 10
+      "count": 11
     }
   ],
   "bookings": [
@@ -322,6 +323,17 @@
       "summary": "Reserved",
       "start": "2026-12-14",
       "end": "2026-12-15",
+      "allDay": true,
+      "nights": 1
+    },
+    {
+      "uid": "manual-2026-12-15-2026-12-15",
+      "source": "manual",
+      "sourceName": "Blocked",
+      "kind": "closed",
+      "summary": "Blocked",
+      "start": "2026-12-15",
+      "end": "2026-12-16",
       "allDay": true,
       "nights": 1
     },
