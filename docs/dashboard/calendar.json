@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T04:22:16.264Z",
+  "generatedAt": "2026-12-15T07:26:58.181Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -33,7 +33,7 @@
       "name": "Blocked by you",
       "key": "manual",
       "ok": true,
-      "count": 11
+      "count": 10
     }
   ],
   "bookings": [
@@ -323,17 +323,6 @@
       "summary": "Reserved",
       "start": "2026-12-14",
       "end": "2026-12-15",
-      "allDay": true,
-      "nights": 1
-    },
-    {
-      "uid": "manual-2026-12-15-2026-12-15",
-      "source": "manual",
-      "sourceName": "Blocked",
-      "kind": "closed",
-      "summary": "Blocked",
-      "start": "2026-12-15",
-      "end": "2026-12-16",
       "allDay": true,
       "nights": 1
     },
