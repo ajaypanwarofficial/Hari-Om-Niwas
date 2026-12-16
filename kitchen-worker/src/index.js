@@ -219,22 +219,27 @@ async function translate(env, text) {
 }
 
 // ---------- push ----------
-async function pushAll(env, message, exceptEndpoint, onlyWho) {
+// trace = { id, kind }: write one log line with what each phone's push service answered (201 = accepted by Apple/Google).
+// Accepted only means the push service took it; if a phone still didn't ring, the cause is on the phone (Focus, silent, settings).
+async function pushAll(env, message, exceptEndpoint, onlyWho, trace) {
   const subs = (await env.DB.prepare('SELECT * FROM subs').all()).results || [];
-  if (!subs.length) return 0;
+  if (!subs.length) { if (trace) await log(env, trace.id, 'system', 'push ' + trace.kind + ': no phones signed up').catch(() => {}); return 0; }
   const keys = await vapidKeys(env.DB);
   let sent = 0;
+  const res = [];
   await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint && (!onlyWho || onlyWho(s.who))).map(async (s) => {
     try {
       // phones set to English get the message's English text, when it has one
       const { en, ...base } = message;   // never send both languages: keeps the payload small
       const msg = s.lang === 'en' && en ? { ...base, ...en } : base;
       const st = await sendPush(keys, s, msg, 'mailto:stay@hariomniwas.in');
+      res.push(s.who + (s.endpoint.includes('apple') ? '/iphone' : '/android') + ' ' + st);
       // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
       if ([400, 403, 404, 410].includes(st)) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(s.endpoint).run();
       else if (st < 300) { sent++; await env.DB.prepare('UPDATE subs SET last_ok = ? WHERE endpoint = ?').bind(now(), s.endpoint).run(); }
-    } catch (e) { /* one bad phone must not stop the others */ }
+    } catch (e) { res.push(s.who + ' error: ' + String(e && e.message || e).slice(0, 60)); /* one bad phone must not stop the others */ }
   }));
+  if (trace) await log(env, trace.id, 'system', 'push ' + trace.kind + ': ' + (res.join(', ') || 'no phone matched')).catch(() => {});
   return sent;
 }
 function orderPush(o, kind, captain) {
@@ -297,7 +302,7 @@ async function guestOrder(req, env, ctx) {
     .bind(created, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null,
       room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip).first();
   // The order is saved: from here nothing may fail the request, or the guest would also send it on WhatsApp.
-  ctx.waitUntil(pushAll(env, orderPush(r, 'new')).catch(() => {}));
+  ctx.waitUntil(pushAll(env, orderPush(r, 'new'), null, null, { id: r.id, kind: 'new' }).catch(() => {}));
   try { await log(env, r.id, 'guest', 'placed: ' + items.map((i) => i.qty + ' × ' + i.name).join(', ')); } catch (e) { /* log only */ }
   return json(req, 200, { id: r.id, token, serveAt: r.serve_at, total: r.total, tooSoon: !!r.too_soon, items });
 }
@@ -331,7 +336,7 @@ async function staffRoute(req, env, ctx, url, who) {
     return json(req, 200, { ok: true });
   }
   if (p === '/api/test-push' && m === 'POST') {
-    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', en: { title: '🔔 Test alert', body: WHO[who] + ' sent a test. Alerts are working.' }, tag: 'test', url: '/kitchen/', loud: true });
+    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', en: { title: '🔔 Test alert', body: WHO[who] + ' sent a test. Alerts are working.' }, tag: 'test', url: '/kitchen/', loud: true }, null, null, { id: null, kind: 'test from ' + who });
     return json(req, 200, { sent: n });
   }
   if (p === '/api/subs' && m === 'GET') {
@@ -529,13 +534,13 @@ async function tick(env) {
     if (![...subWho].some(rings)) continue;
     const all = !capPhone || o.alerts >= ESCALATE_AFTER;
     await env.DB.prepare('UPDATE orders SET alerts = alerts + 1, last_alert = ? WHERE id = ?').bind(t, o.id).run();
-    await pushAll(env, orderPush(o, all ? 'escalate' : 'repeat', captain), null, rings);
+    await pushAll(env, orderPush(o, all ? 'escalate' : 'repeat', captain), null, rings, { id: o.id, kind: all ? 'escalate' : 'repeat' });
   }
   const due = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') AND reminded = 0 AND serve_at - created >= ? AND serve_at - ? <= ?")
     .bind(HOUR, t, REMIND_BEFORE).all()).results;
   for (const o of due) {
     await env.DB.prepare('UPDATE orders SET reminded = 1 WHERE id = ?').bind(o.id).run();
-    if (o.serve_at > t - 15 * MIN) await pushAll(env, orderPush(o, 'remind'));
+    if (o.serve_at > t - 15 * MIN) await pushAll(env, orderPush(o, 'remind'), null, null, { id: o.id, kind: 'remind' });
   }
 }
 
