@@ -183,7 +183,7 @@ async function handle(request, env) {
       },
     });
   }
-  if (request.method !== 'POST' || !['/check', '/block', '/unblock', '/booking', '/formc'].includes(url.pathname)) {
+  if (request.method !== 'POST' || !['/check', '/block', '/unblock', '/booking', '/formc', '/manage'].includes(url.pathname)) {
     return new Response('Not found', { status: 404 });
   }
 
@@ -197,6 +197,7 @@ async function handle(request, env) {
   try { body = await request.json(); } catch { return reply(400, { error: 'Bad request.' }); }
   if (url.pathname === '/booking') return relayBooking(body, env);
   if (url.pathname === '/formc') return relayFormC(body, env);
+  if (url.pathname === '/manage') return manage(body, env);
   const { from, to } = body || {};
   if (!validDate(from) || !validDate(to) || to < from) return reply(400, { error: 'Check the dates: the last night can\'t be before the first.' });
 
@@ -290,6 +291,101 @@ async function relayFormC(body, env) {
   let data;
   try { data = JSON.parse(await res.text()); } catch { data = null; }
   if (!data) return reply(502, { error: 'Guest Records gave an unexpected answer (HTTP ' + res.status + ').' });
+  if (!data.ok) return reply(422, { error: data.error || 'Not saved.' });
+  return reply(200, data);
+}
+
+// Manage one of the dashboard's own blocks (a direct booking or a closed range).
+// Dates are the block's first and last NIGHT (from, to), like /block.
+//   { action: 'info', from, to }                              the direct booking on those nights, if any
+//   { action: 'status', from, to, ref, status, kept }         Cancelled / No-show: sheet first, then the nights reopen
+//   { action: 'dates', from, to, newFrom, newTo, ref? }       move the block (and the booking, when ref is given)
+async function manage(body, env) {
+  const b = body || {};
+  if (!validDate(b.from) || !validDate(b.to) || b.to < b.from) return reply(400, { error: 'Bad dates.' });
+  const sameBlock = (x) => x && x.from === b.from && x.to === b.to;
+
+  if (b.action === 'info') {
+    return relayScript(env, { route: 'manage-info', checkIn: b.from, checkOut: addDays(b.to, 1) });
+  }
+
+  if (b.action === 'status') {
+    if (typeof b.ref !== 'string' || !b.ref.trim() || !['Cancelled', 'No-show'].includes(b.status)) return reply(400, { error: 'Bad request.' });
+    const kept = Math.max(0, Math.min(1000000, Math.round(Number(b.kept) || 0)));
+    const res = await relayScript(env, { route: 'manage-status', ref: b.ref.trim().slice(0, 40), status: b.status, kept, wasIn: b.from, wasOut: addDays(b.to, 1) });
+    if (!res.ok) return res;
+    const data = await res.json();
+    let removed;
+    try {
+      removed = await changeBlocked(env,
+        (list) => { const next = list.filter((x) => !sameBlock(x)); return next.length === list.length ? null : next; },
+        `${b.status} ${short(b.from)}–${short(b.to)} from dashboard`);
+    } catch (err) {
+      console.error('manage status calendar: ' + err);
+      return reply(502, { error: `${b.status} is saved in the sheet, but the calendar could not be changed. Tap again to retry, or use Reopen dates.` });
+    }
+    if (removed) await startSync(env);
+    return reply(200, { ...data, reopened: removed });
+  }
+
+  if (b.action === 'dates') {
+    if (!validDate(b.newFrom) || !validDate(b.newTo) || b.newTo < b.newFrom) return reply(400, { error: 'Check the dates: the last night can\'t be before the first.' });
+    if (b.newTo < todayInIndia()) return reply(400, { error: 'Those nights are already in the past.' });
+    if (nightsBetween(b.newFrom, b.newTo) > MAX_NIGHTS) return reply(400, { error: `That's more than ${MAX_NIGHTS} nights.` });
+    const { list } = await readBlocked(env);
+    if (!list.some(sameBlock)) return reply(404, { error: 'That block is already gone. Refresh the page.' });
+    const hit = list.find((x) => x && !sameBlock(x) && x.from <= b.newTo && b.newFrom <= x.to);
+    if (hit) return reply(409, { error: `Those nights overlap another block (${short(hit.from)}–${short(hit.to)}).` });
+    let data = { ok: true };
+    if (typeof b.ref === 'string' && b.ref.trim()) {
+      const res = await relayScript(env, { route: 'manage-dates', ref: b.ref.trim().slice(0, 40), checkIn: b.newFrom, checkOut: addDays(b.newTo, 1), wasIn: b.from, wasOut: addDays(b.to, 1) });
+      if (!res.ok) return res;
+      data = await res.json();
+    }
+    let moved;
+    try {
+      moved = await changeBlocked(env, (l) => {
+        const old = l.find(sameBlock);
+        if (!old) return null;
+        const entry = { ...old, from: b.newFrom, to: b.newTo };
+        return [...l.filter((x) => !sameBlock(x)), entry].sort((x, y) => (x.from < y.from ? -1 : 1));
+      }, `Move ${short(b.from)}–${short(b.to)} to ${short(b.newFrom)}–${short(b.newTo)} from dashboard`);
+    } catch (err) {
+      console.error('manage dates calendar: ' + err);
+      return reply(502, { error: 'The booking sheet has the new dates, but the calendar block did not move. Tap Save again to retry.' });
+    }
+    if (!moved) return reply(409, { error: 'The booking sheet changed, but the calendar block was gone. Block the new dates by hand.' });
+    await startSync(env);
+    return reply(200, { ...data, moved: true });
+  }
+
+  return reply(400, { error: 'Bad request.' });
+}
+
+function addDays(key, n) {
+  const d = new Date(key + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Posts to Apps Script and returns a Response: 200 with its JSON when ok, else an error reply.
+async function relayScript(env, payload) {
+  if (!env.APPS_SCRIPT_URL || !env.BOOKING_SECRET) return reply(503, { error: 'The booking sheet is not set up on the Worker.' });
+  let res;
+  try {
+    res = await fetch(env.APPS_SCRIPT_URL + '?t=' + encodeURIComponent(env.BOOKING_SECRET), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error('manage relay: ' + (err && err.name));
+    return reply(504, { error: 'The booking sheet did not answer in time. Check the Bookings tab before trying again.' });
+  }
+  let data;
+  try { data = JSON.parse(await res.text()); } catch { data = null; }
+  if (!data) return reply(502, { error: 'The booking sheet gave an unexpected answer (HTTP ' + res.status + ').' });
   if (!data.ok) return reply(422, { error: data.error || 'Not saved.' });
   return reply(200, data);
 }

@@ -188,6 +188,25 @@
   }
   .bk-row .remove.confirm { border-color: var(--terra); color: var(--terra); }
   .bk-row .note { color: var(--faint); font-style: italic; }
+  .mg { border: 1.4px solid var(--sand); background: #faf6ee; padding: 14px; margin: 6px 0 12px; font-family: 'Work Sans', sans-serif; font-size: 13px; }
+  .mg[hidden] { display: none; }
+  .mg .who { font-family: 'Spectral', serif; font-size: 15px; margin: 0 0 10px; }
+  .mg .who small { display: block; font-family: 'Work Sans', sans-serif; font-size: 11px; color: var(--faint); margin-top: 2px; }
+  .mg .opts, .mg .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+  .mg .row { margin-top: 12px; }
+  .mg button {
+    font-family: 'Work Sans', sans-serif; font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+    border: 1.4px solid var(--sand); color: var(--ink); background: white; padding: 9px 12px; border-radius: 2px; cursor: pointer;
+  }
+  .mg button.on { border-color: var(--teak); color: var(--teak); }
+  .mg button.go { background: var(--terra); border-color: var(--terra); color: var(--paper); }
+  .mg button[disabled] { opacity: .6; cursor: default; }
+  .mg label { display: flex; flex-direction: column; gap: 4px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--olive); }
+  .mg input { font-family: 'Work Sans', sans-serif; font-size: 14px; padding: 7px; border: 1.4px solid var(--sand); border-radius: 2px; background: white; color: var(--ink); }
+  .mg input.num { width: 110px; }
+  .mg .say { margin: 10px 0 0; font-size: 12px; color: var(--ink); }
+  .mg .say.bad { color: var(--terra); }
+  .mg .help { margin: 8px 0 0; font-size: 11px; color: var(--faint); width: 100%; }
 
   .error { color: var(--terra); font-family: 'Work Sans', sans-serif; font-size: 12px; margin-top: 10px; }
   footer { margin-top: 50px; font-family: 'Work Sans', sans-serif; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
@@ -613,10 +632,12 @@
       const nights = b.nights ? ' · ' + b.nights + (b.nights === 1 ? ' night' : ' nights') : '';
       const own = b.source === 'manual';
       const note = own && b.summary && b.summary !== 'Blocked' && b.summary !== 'Direct booking' ? '<br><span class="note">' + esc(b.summary) + '</span>' : '';
-      const remove = own ? '<button class="remove" data-from="' + start + '" data-to="' + addDaysKey(end, -1) + '">Remove</button>' : '';
+      const k = start + '|' + addDaysKey(end, -1);
+      const manage = own ? '<button class="remove" data-mg="' + k + '">Manage</button>' : '';
       return '<div class="bk-row">' + tagHTML(b) +
         '<span class="dates">' + d(start) + ' – ' + d(end) + nights + note + '</span>' +
-        '<span class="when' + (now ? ' now' : '') + '">' + when + '</span>' + remove + '</div>';
+        '<span class="when' + (now ? ' now' : '') + '">' + when + '</span>' + manage + '</div>' +
+        (own ? '<div class="mg" data-panel="' + k + '"' + (mg[k] ? '' : ' hidden') + '>' + (mg[k] ? mgHTML(k) : '') + '</div>' : '');
     }).join('');
   }
 
@@ -681,27 +702,105 @@
     return toKey(d.getFullYear(), d.getMonth(), d.getDate());
   }
 
-  // Remove needs a second tap, so a stray tap can't reopen dates.
-  document.getElementById('upcoming-bookings').addEventListener('click', async (e) => {
-    const btn = e.target.closest('.remove');
-    if (!btn || btn.disabled) return;
-    if (!btn.classList.contains('confirm')) {
-      document.querySelectorAll('.remove.confirm').forEach((b) => { b.classList.remove('confirm'); b.textContent = 'Remove'; });
-      btn.classList.add('confirm');
-      btn.textContent = 'Tap again to reopen';
-      return;
+  // Manage: one panel per own block. Looks up the direct booking on those
+  // nights, then offers Change dates / Cancelled / No-show / Reopen.
+  // Every change needs a second tap on the red button.
+  const mg = {};   // key 'from|to' (first and last night) → panel state
+  const rupee = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+  function mgHTML(k) {
+    const st = mg[k], [from, to] = k.split('|'), bk = st.booking;
+    if (st.loading) return '<p class="who">Looking up the booking…</p>';
+    let h = bk
+      ? '<p class="who"><b>' + esc(bk.name) + '</b> · ' + esc(bk.ref) +
+        '<small>Advance ' + rupee(bk.advance) + (bk.roomTotal ? ' of ' + rupee(bk.roomTotal) : '') + (bk.balance ? ' · balance ' + rupee(bk.balance) : '') + '</small></p>'
+      : '<p class="who">No direct booking on these dates<small>A closed or blocked range. You can move it or reopen it.</small></p>';
+    const opt = (m, label) => '<button data-mg-mode="' + m + '" class="' + (st.mode === m ? 'on' : '') + '">' + label + '</button>';
+    h += '<div class="opts">' + opt('dates', 'Change dates') +
+      (bk ? opt('Cancelled', 'Cancelled') + opt('No-show', 'No-show') : '') + opt('reopen', 'Reopen dates') + '</div>';
+    const dis = st.busy ? ' disabled' : '';
+    const go = (label) => '<button class="go" data-mg-go' + dis + '>' + (st.busy ? 'Saving…' : st.confirm ? 'Tap again to confirm' : label) + '</button>';
+    if (st.mode === 'dates') {
+      h += '<div class="row"><label>Check-in<input type="date" data-mg-in value="' + esc(st.newIn || from) + '"></label>' +
+        '<label>Check-out<input type="date" data-mg-out value="' + esc(st.newOut || addDaysKey(to, 1)) + '"></label>' + go('Save dates') +
+        '<p class="help">' + (bk ? 'Moves the booking and its calendar block. Nights, room total and balance follow the new dates. The guest is not emailed.' : 'Moves the block on every calendar.') + '</p></div>';
+    } else if (st.mode === 'Cancelled' || st.mode === 'No-show') {
+      const def = st.kept !== undefined ? st.kept : (st.mode === 'No-show' ? bk.advance : 0);
+      h += '<div class="row"><label>Amount kept<input type="number" class="num" min="0" step="1" data-mg-kept value="' + esc(def) + '"></label>' + go(st.mode === 'No-show' ? 'Mark no-show' : 'Cancel booking') +
+        '<p class="help">Reopens the nights on every calendar and marks the booking ' + st.mode + '. Any amount kept is added to the Income tab.</p></div>';
+    } else if (st.mode === 'reopen') {
+      h += '<div class="row">' + go('Reopen dates') + '<p class="help">' + (bk ? 'Only frees the calendar. The booking stays as it is in the sheet: use Cancelled or No-show to close it properly.' : 'Frees these nights on every calendar.') + '</p></div>';
     }
-    btn.disabled = true;
-    btn.textContent = 'Removing…';
+    if (st.msg) h += '<p class="say' + (st.bad ? ' bad' : '') + '">' + esc(st.msg) + '</p>';
+    return h;
+  }
+  function mgPaint(k) {
+    const el = document.querySelector('[data-panel="' + k + '"]');
+    if (el) { el.hidden = !mg[k]; el.innerHTML = mg[k] ? mgHTML(k) : ''; }
+  }
+  function mgClash(k, inKey, outKey) {
+    const [from, to] = k.split('|'), oldOut = addDaysKey(to, 1);
+    return bookings.find((b) => {
+      const s0 = b.start.slice(0, 10), e0 = b.end.slice(0, 10);
+      if (s0 === from && e0 === oldOut) return false;   // the block being moved
+      return s0 < outKey && inKey < e0;
+    });
+  }
+  // Keep what was typed, so an automatic refresh of the list doesn't wipe it.
+  document.getElementById('upcoming-bookings').addEventListener('input', (e) => {
+    const panel = e.target.closest('[data-panel]'), st = panel && mg[panel.dataset.panel];
+    if (!st) return;
+    if (e.target.matches('[data-mg-in]')) st.newIn = e.target.value;
+    if (e.target.matches('[data-mg-out]')) st.newOut = e.target.value;
+    if (e.target.matches('[data-mg-kept]')) st.kept = e.target.value;
+    st.confirm = false;
+  });
+  document.getElementById('upcoming-bookings').addEventListener('click', async (e) => {
+    const open = e.target.closest('[data-mg]');
+    if (open) {
+      const k = open.dataset.mg;
+      if (mg[k]) { delete mg[k]; mgPaint(k); return; }
+      mg[k] = { loading: true }; mgPaint(k);
+      const [from, to] = k.split('|');
+      try { const r = await callWorker('/manage', { action: 'info', from, to }); mg[k] = { booking: r.found ? r.booking : null }; }
+      catch (err) { mg[k] = { booking: null, msg: err.status === 401 ? '' : 'Could not read the booking sheet: ' + err.message, bad: true }; }
+      mgPaint(k); return;
+    }
+    const panel = e.target.closest('[data-panel]');
+    if (!panel) return;
+    const k = panel.dataset.panel, st = mg[k];
+    if (!st || st.busy) return;
+    const mode = e.target.closest('[data-mg-mode]');
+    if (mode) { st.mode = st.mode === mode.dataset.mgMode ? null : mode.dataset.mgMode; st.confirm = false; st.msg = ''; st.kept = undefined; mgPaint(k); return; }
+    if (!e.target.closest('[data-mg-go]')) return;
+
+    const [from, to] = k.split('|'), bk = st.booking;
+    let body, path = '/manage';
+    if (st.mode === 'dates') {
+      st.newIn = panel.querySelector('[data-mg-in]').value; st.newOut = panel.querySelector('[data-mg-out]').value;
+      if (!st.newIn || !st.newOut || st.newOut <= st.newIn) { st.msg = 'Check-out must be after check-in.'; st.bad = true; st.confirm = false; mgPaint(k); return; }
+      const c = mgClash(k, st.newIn, st.newOut);
+      if (c) { st.msg = 'Those nights overlap another booking (' + c.start.slice(0, 10) + ' to ' + c.end.slice(0, 10) + ').'; st.bad = true; st.confirm = false; mgPaint(k); return; }
+      body = { action: 'dates', from, to, newFrom: st.newIn, newTo: addDaysKey(st.newOut, -1), ref: bk ? bk.ref : '' };
+    } else if (st.mode === 'Cancelled' || st.mode === 'No-show') {
+      st.kept = Math.max(0, Math.round(Number(panel.querySelector('[data-mg-kept]').value) || 0));
+      body = { action: 'status', from, to, ref: bk.ref, status: st.mode, kept: st.kept };
+    } else if (st.mode === 'reopen') {
+      path = '/unblock'; body = { from, to };
+    } else return;
+
+    if (!st.confirm) { st.confirm = true; st.msg = ''; mgPaint(k); return; }
+    st.busy = true; st.confirm = false; st.msg = ''; mgPaint(k);
     try {
-      await callWorker('/unblock', { from: btn.dataset.from, to: btn.dataset.to });
-      btn.textContent = 'Removed — updates in ~2 min';
+      const r = await callWorker(path, body);
+      st.busy = false; st.bad = false; st.done = true;
+      st.msg = st.mode === 'dates' ? 'Moved. Calendars update in about 2 minutes.'
+        : st.mode === 'reopen' ? 'Reopened. Calendars update in about 2 minutes.'
+        : st.mode + ' saved' + (r.kept ? (/already/.test(r.income || '') ? '. Income already had an amount for this booking, so check it there' : ', ' + rupee(r.kept) + ' added to Income') : '') +
+          (r.reopened === false ? '. The calendar block was already gone.' : '. Calendars update in about 2 minutes.');
+      mgPaint(k);
       scheduleRefresh();
     } catch (err) {
-      btn.disabled = false;
-      btn.classList.remove('confirm');
-      btn.textContent = 'Remove';
-      if (err.status !== 401) showStatusNote(err.message, true);
+      st.busy = false; st.bad = true; st.msg = err.status === 401 ? '' : err.message; mgPaint(k);
     }
   });
 
