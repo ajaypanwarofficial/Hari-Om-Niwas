@@ -1,4 +1,4 @@
-// Hari Om Niwas Kitchen — service worker: shows order alerts. It caches nothing,
+// Hari Om Niwas app — service worker: shows order alerts. It caches nothing,
 // so the app is always the latest version on the website.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
