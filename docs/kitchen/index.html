@@ -374,7 +374,15 @@
     if (name === 'stays') loadStays();
     if (name === 'menu') loadMenu();
     if (name === 'laundry' || name === 'exp') paintSoon(name);
-    if (name === 'me') paintMe();
+    if (name === 'me') {
+      paintMe();
+      // fetch the shared UPI ID once per visit; redraw only if it changed and nobody is typing in it
+      var had = state.upi;
+      loadSettings().then(function () {
+        var f = $('#me-upi');
+        if (state.tab === 'me' && state.upi !== had && !(f && document.activeElement === f)) paintMe();
+      }).catch(function () {});
+    }
     window.scrollTo(0, 0);
   }
   $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
@@ -699,7 +707,6 @@
         '<div class="card"><b>' + L('भाषा', 'Language') + '</b> <span class="en">' + L('सिर्फ़ इस फ़ोन के लिए · this phone only', 'this phone only') + '</span>' +
         '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
         '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
-      if (!paintMe.fresh) { paintMe.fresh = true; loadSettings().then(function () { paintMe.fresh = false; if (state.tab === 'me') paintMe(); }).catch(function () { paintMe.fresh = false; }); }
       api('/api/subs').then(function (j) {
         var by = {}; j.subs.forEach(function (s) { by[s.who] = (by[s.who] || 0) + 1; });
         $('#me-subs').textContent = L('अलर्ट वाले फ़ोन: ', 'Phones with alerts: ') + (Object.keys(by).map(function (w) { return nm(w) + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || L('कोई नहीं', 'none'));
