@@ -21,6 +21,8 @@
 //   GET  /api/stays                   stays with their orders, totals and paid status
 //   POST /api/stays/paid              { stayUid, method, amount } / { stayUid, undo:true }
 //   POST /api/menu/off                { name, off }
+//   GET  /api/settings                { upi }   shared app settings (anyone signed in)
+//   POST /api/settings                { upi }   '' removes it
 //
 // Secrets: KITCHEN_PIN (Ajay sets it: npx wrangler secret put KITCHEN_PIN).
 // The push (VAPID) key pair is made by the Worker on first use and kept in D1.
@@ -358,8 +360,8 @@ async function staffRoute(req, env, ctx, url, who) {
     }
     return json(req, 200, { captain: who });
   }
-  // Everything below that changes something is for the captain only.
-  const changes = m !== 'GET' && !['/api/subscribe', '/api/unsubscribe', '/api/test-push', '/api/lang'].includes(p);
+  // Everything below that changes something is for the kitchen captain only (shared app settings are for everyone).
+  const changes = m !== 'GET' && !['/api/subscribe', '/api/unsubscribe', '/api/test-push', '/api/lang', '/api/settings'].includes(p);
   if (changes && who !== captain) return json(req, 403, { error: 'सिर्फ़ कप्तान बदल सकते हैं — only the captain (' + WHO_HI[captain] + ') can change this. Tap “मुझे कप्तान बनाओ” first.', captain });
 
   if (p === '/api/orders' && m === 'GET') {
@@ -473,6 +475,22 @@ async function staffRoute(req, env, ctx, url, who) {
       .bind(uid, Math.max(0, Math.round(+body.amount || 0)), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()).run();
     await log(env, null, who, (body.undo ? 'unpaid ' : 'paid ' + body.method + ' ₹' + body.amount + ' ') + uid);
     return json(req, 200, { ok: true });
+  }
+
+  // Shared app settings. Anyone signed in can read and change them (not a captain thing).
+  if (p === '/api/settings' && m === 'GET') {
+    const r = await env.DB.prepare("SELECT v FROM kv WHERE k = 'upi'").first();
+    return json(req, 200, { upi: r ? r.v : null });
+  }
+  if (p === '/api/settings' && m === 'POST') {
+    const upi = String(body.upi == null ? '' : body.upi).trim();
+    if (upi && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/.test(upi)) return json(req, 400, { error: 'UPI ID गलत लग रही है · That doesn\'t look like a UPI ID' });
+    if (upi) await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('upi', ?)").bind(upi).run();
+    else await env.DB.prepare("DELETE FROM kv WHERE k = 'upi'").run();
+    await log(env, null, who, 'UPI ID ' + (upi ? 'set to ' + upi : 'removed'));
+    // A wrong UPI ID would send guests' money elsewhere, so every phone hears about a change.
+    ctx.waitUntil(pushAll(env, { title: '📲 UPI ID बदली — ' + WHO_HI[who], body: upi ? 'नई UPI ID: ' + upi : 'UPI ID हटाई गई', en: { title: '📲 UPI ID changed by ' + WHO[who], body: upi ? 'New UPI ID: ' + upi : 'UPI ID removed' }, tag: 'upi', url: '/kitchen/', loud: false }).catch(() => {}));
+    return json(req, 200, { upi: upi || null });
   }
 
   if (p === '/api/menu/off' && m === 'POST') {

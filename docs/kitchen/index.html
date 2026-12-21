@@ -7,9 +7,9 @@
 <meta name="theme-color" content="#5C3A28">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="HON Kitchen">
+<meta name="apple-mobile-web-app-title" content="Hari Om Niwas">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>HON Kitchen · रसोई</title>
+<title>Hari Om Niwas</title>
 <link rel="manifest" href="/kitchen/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/kitchen/apple-touch-icon.png">
 <link rel="icon" href="/kitchen/icon-192.png">
@@ -32,9 +32,25 @@
   h2 { font-size: 15px; letter-spacing: .04em; color: var(--olive); margin: 22px 4px 10px; font-weight: 600; }
   .empty { text-align: center; color: var(--faint); padding: 40px 10px; }
   nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--card); border-top: 1px solid var(--sand); padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex: 1; border: 0; background: none; padding: 10px 4px 12px; font-size: 16px; color: var(--faint); }
+  nav button { flex: 1; border: 0; background: none; padding: 8px 2px 10px; font-size: 13px; color: var(--faint); position: relative; }
+  nav button .ic { display: block; font-size: 22px; line-height: 1.2; }
+  nav .badge { position: absolute; top: 4px; left: 50%; margin-left: 8px; display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 13px; }
+  .sub { margin: 0 0 6px; }
+  .sub[hidden] { display: none; }
+  #ksub button { padding: 9px; font-size: 15px; position: relative; }
+  .sub .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 13px; margin-left: 4px; }
+  .soon { text-align: center; padding: 34px 18px; }
+  .soon .big { font-size: 44px; }
+  .qr { position: fixed; inset: 0; z-index: 40; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom)); text-align: center; overflow: auto; }
+  .qr[hidden] { display: none; }
+  .qr .nm { font-size: 24px; font-weight: 800; color: var(--teak); }
+  .qr .box { width: min(78vw, 46vh, 360px); margin: 14px auto; }
+  .qr .box svg { width: 100%; height: auto; display: block; }
+  .qr .amt { font-size: 40px; font-weight: 800; color: var(--ink); }
+  .qr .for { color: var(--faint); font-size: 15px; }
+  .qr .id { color: var(--faint); font-size: 14px; margin: 6px 0 14px; word-break: break-all; }
+  .qr .inp { max-width: 260px; text-align: center; font-size: 22px; }
   nav button[aria-current="true"] { color: var(--teak); font-weight: 700; box-shadow: inset 0 3px 0 var(--terra); }
-  nav .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 13px; margin-left: 4px; }
 
   .card { background: var(--card); border: 1px solid var(--sand); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
   .card.new { border: 2px solid var(--red); box-shadow: 0 0 0 4px rgba(179,38,30,.12); animation: pulse 1.6s infinite; }
@@ -124,7 +140,7 @@
   .pin { font-size: 28px; letter-spacing: .4em; text-align: center; }
   .err { color: var(--red); min-height: 24px; margin: 10px 0; }
   .tip { background: var(--card); border: 1px solid var(--sand); border-radius: 14px; padding: 14px; text-align: left; margin-top: 16px; font-size: 16px; }
-  .toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--paper); border-radius: 99px; padding: 10px 18px; font-size: 16px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--paper); border-radius: 99px; padding: 10px 18px; font-size: 16px; z-index: 50; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
 </style>
 </head>
@@ -148,26 +164,35 @@
 
 <div id="app" hidden>
   <header>
-    <h1 id="app-title">रसोई <span class="en">Kitchen</span></h1>
+    <h1 id="app-title">Hari Om Niwas</h1>
     <button class="chip" id="alerts-chip">🔔 …</button>
   </header>
   <main>
+    <div class="seg sub" id="ksub">
+      <button data-tab="orders" aria-pressed="true"><span id="k-orders">ऑर्डर</span><span id="badge2"></span></button>
+      <button data-tab="stays" id="k-stays" aria-pressed="false">बिल</button>
+      <button data-tab="menu" id="k-menu" aria-pressed="false">मेन्यू</button>
+    </div>
     <section id="tab-orders"></section>
     <section id="tab-stays" hidden></section>
     <section id="tab-menu" hidden></section>
+    <section id="tab-laundry" hidden></section>
+    <section id="tab-exp" hidden></section>
     <section id="tab-me" hidden></section>
   </main>
   <nav>
-    <button data-tab="orders" aria-current="true"><span id="t-orders">ऑर्डर</span><span id="badge"></span></button>
-    <button data-tab="stays" id="t-stays">बिल</button>
-    <button data-tab="menu" id="t-menu">मेन्यू</button>
-    <button data-tab="me" id="t-me">सेटिंग</button>
+    <button data-tab="kitchen" aria-current="true"><span class="ic">🍲</span><span id="t-kitchen">रसोई</span><span id="badge"></span></button>
+    <button data-tab="laundry"><span class="ic">🧺</span><span id="t-laundry">धुलाई</span></button>
+    <button data-tab="exp"><span class="ic">🚕</span><span id="t-exp">घूमना</span></button>
+    <button data-tab="me"><span class="ic">⚙️</span><span id="t-me">सेटिंग</span></button>
   </nav>
 </div>
 
 <div class="sheet" id="sheet" hidden><div class="panel" id="panel"></div></div>
+<div class="qr" id="qr" hidden role="dialog" aria-modal="true" aria-label="Payment QR"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/kitchen/qr.js"></script>
 <script>
 (function () {
   'use strict';
@@ -186,11 +211,12 @@
   function nm(w) { return (EN ? WHO_EN : WHO_HI)[w] || w || ''; }
   function paintShell() {
     document.documentElement.lang = EN ? 'en' : 'hi';
-    $('#app-title').innerHTML = B('रसोई ', 'Kitchen');
-    $('#t-orders').textContent = L('ऑर्डर', 'Orders'); $('#t-stays').textContent = L('बिल', 'Bills');
-    $('#t-menu').textContent = L('मेन्यू', 'Menu'); $('#t-me').textContent = L('सेटिंग', 'Settings');
+    $('#k-orders').textContent = L('ऑर्डर', 'Orders'); $('#k-stays').textContent = L('बिल', 'Bills'); $('#k-menu').textContent = L('मेन्यू', 'Menu');
+    $('#t-kitchen').textContent = L('रसोई', 'Kitchen'); $('#t-laundry').textContent = L('धुलाई', 'Laundry');
+    $('#t-exp').textContent = L('घूमना', 'Experiences'); $('#t-me').textContent = L('सेटिंग', 'Settings');
+    paintTitle();
   }
-  var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', skew: 0, captain: null };
+  var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', kTab: 'orders', skew: 0, captain: null, upi: null };
   // Kitchen captain: only the captain has buttons; everyone else watches. Anyone can take over.
   function isCap() { return state.captain === me; }
 
@@ -248,8 +274,8 @@
     if (!standalone) {
       var tip = $('#install-tip'); tip.hidden = false;
       tip.innerHTML = isIOS
-        ? '<b>पहले ऐप जोड़ें · Install first</b><br>Safari में नीचे <b>Share ⬆︎</b> → <b>Add to Home Screen</b>. फिर होम स्क्रीन पर <b>HON Kitchen</b> खोलें। (Alerts on iPhone only work from the home-screen app.)'
-        : '<b>ऐप जोड़ें · Install</b><br>Chrome में ⋮ मेन्यू → <b>Add to Home screen / Install app</b>. फिर होम स्क्रीन से <b>HON Kitchen</b> खोलें।';
+        ? '<b>पहले ऐप जोड़ें · Install first</b><br>Safari में नीचे <b>Share ⬆︎</b> → <b>Add to Home Screen</b>. फिर होम स्क्रीन पर <b>Hari Om Niwas</b> खोलें। (Alerts on iPhone only work from the home-screen app.)'
+        : '<b>ऐप जोड़ें · Install</b><br>Chrome में ⋮ मेन्यू → <b>Add to Home screen / Install app</b>. फिर होम स्क्रीन से <b>Hari Om Niwas</b> खोलें।';
     }
   }
   var pickWho = null;
@@ -278,7 +304,7 @@
       fetch(API + '/api/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(function () {});
       sub.unsubscribe();
     }).catch(function () {});
-    token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
+    closeQr(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
   }
 
   // ---------- alerts (push) ----------
@@ -328,16 +354,78 @@
   });
 
   // ---------- tabs ----------
+  // Sections (bottom bar): Kitchen (with Orders / Bills / Menu inside), Laundry, Experiences, Settings.
+  var KITCHEN = ['orders', 'stays', 'menu'];
+  function sectionOf(name) { return KITCHEN.indexOf(name) >= 0 ? 'kitchen' : name; }
+  function paintTitle() {
+    var sec = sectionOf(state.tab);
+    $('#app-title').innerHTML = sec === 'kitchen' ? B('रसोई ', 'Kitchen') : sec === 'laundry' ? B('धुलाई ', 'Laundry') : sec === 'exp' ? B('घूमना ', 'Experiences') : sec === 'me' ? B('सेटिंग ', 'Settings') : 'Hari Om Niwas';
+  }
   function tab(name) {
+    if (name === 'kitchen') name = state.kTab || 'orders';
     state.tab = name;
-    ['orders', 'stays', 'menu', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
-    Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
+    var sec = sectionOf(name);
+    if (sec === 'kitchen') state.kTab = name;
+    ['orders', 'stays', 'menu', 'laundry', 'exp', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
+    $('#ksub').hidden = sec !== 'kitchen';
+    Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === sec ? 'true' : 'false'); });
+    Array.prototype.forEach.call(document.querySelectorAll('#ksub [data-tab]'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
+    paintTitle();
     if (name === 'stays') loadStays();
     if (name === 'menu') loadMenu();
+    if (name === 'laundry' || name === 'exp') paintSoon(name);
     if (name === 'me') paintMe();
     window.scrollTo(0, 0);
   }
   $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
+  $('#ksub').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
+  function paintSoon(name) {
+    $('#tab-' + name).innerHTML = '<div class="card soon"><div class="big">' + (name === 'laundry' ? '🧺' : '🚕') + '</div><b>' +
+      (name === 'laundry' ? B('धुलाई — जल्द आ रहा है', 'Laundry — coming soon') : B('घूमना — जल्द आ रहा है', 'Experiences — coming soon')) + '</b><div class="meta">' +
+      (name === 'laundry' ? L('हर स्टे की धुलाई, रेट, बाकी पैसे — सब यहाँ।', 'Each stay\'s laundry, rates and what\'s unpaid, all here.') : L('मेहमानों की पूछताछ, सप्लायर, पैसे — सब यहाँ।', 'Guest enquiries, suppliers and money, all here.')) + '</div></div>';
+  }
+
+  // ---------- payment QR (UPI) ----------
+  // The UPI ID is saved in the app's database (Settings); the QR is drawn on this phone, with the amount filled in when we know it.
+  var UPI_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+  function loadSettings() { return api('/api/settings').then(function (j) { state.upi = j.upi || null; return j; }); }
+  function upiLink(amount, note) {
+    return 'upi://pay?pa=' + state.upi + '&pn=' + encodeURIComponent('Hari Om Niwas') + (amount > 0 ? '&am=' + Number(amount).toFixed(2) : '') + '&cu=INR' + (note ? '&tn=' + encodeURIComponent(String(note).slice(0, 50)) : '');
+  }
+  function qrSvg(text) { var q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 8, margin: 4, scalable: true }); }
+  // label: what this phone shows; note: plain-English text sent to the UPI app (some bank apps reject Hindi or odd characters)
+  function closeQr() { $('#qr').hidden = true; $('#qr').innerHTML = ''; $('#qr').onclick = null; }
+  window.addEventListener('popstate', function () { if (!$('#qr').hidden) closeQr(); });
+  function showQr(amount, note, label) {
+    var go = function () {
+      if (!state.upi) { tab('me'); return say(L('पहले सेटिंग में UPI ID डालें', 'Add the UPI ID in Settings first')); }
+      if (typeof qrcode !== 'function') return say(L('QR नहीं बना — ऐप दोबारा खोलें', 'Couldn\'t make the QR — reopen the app'));
+      var paint = function (amt) {
+        $('#qr').innerHTML = '<div class="nm">Hari Om Niwas</div>' + (label ? '<div class="for">' + esc(label) + '</div>' : '') +
+          '<div class="box">' + qrSvg(upiLink(amt, note)) + '</div>' +
+          (amt > 0 ? '<div class="amt">' + rs(amt) + '</div>' : '<div class="for">' + L('राशि मेहमान खुद डालेंगे', 'Guest types the amount') + '</div>') +
+          '<div class="id">UPI: ' + esc(state.upi) + '</div>' +
+          '<input class="inp" id="qr-amt" inputmode="numeric" enterkeyhint="done" placeholder="' + L('राशि ₹ (बदलें)', 'Amount ₹ (change)') + '" value="' + (amt > 0 ? amt : '') + '">' +
+          '<div class="row" style="width:100%;max-width:360px"><button class="btn ghost" id="qr-set" style="flex:1">' + L('राशि लगाएं', 'Set amount') + '</button><button class="btn" id="qr-close" style="flex:1">' + L('बंद', 'Close') + '</button></div>';
+        $('#qr-amt').onkeydown = function (e) { if (e.key === 'Enter') setAmt(); };
+      };
+      var setAmt = function () {
+        var raw = $('#qr-amt').value.replace(/[,\s₹]/g, '');
+        if (raw === '') return paint(0);
+        var v = Math.round(+raw);
+        if (!(v > 0 && v <= 200000)) return say(L('राशि ₹1 से ₹2,00,000 के बीच डालें', 'Enter an amount from ₹1 to ₹2,00,000'));
+        paint(v);
+      };
+      $('#qr').onclick = function (e) {
+        if (e.target.closest('#qr-close')) { if (history.state && history.state.qr) history.back(); else closeQr(); return; }
+        if (e.target.closest('#qr-set')) setAmt();
+      };
+      paint(Math.round(+amount) || 0);
+      if ($('#qr').hidden) { $('#qr').hidden = false; try { history.pushState({ qr: 1 }, ''); } catch (e) {} }   // Android back closes the QR
+    };
+    if (state.upi) return go();
+    loadSettings().then(go).catch(fail);
+  }
 
   // ---------- orders ----------
   function itemsHtml(items) {
@@ -398,8 +486,8 @@
     if (!news.length && !todo.length) h += '<div class="empty">' + (EN ? 'No open orders ☕' : 'अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span>') + '</div>';
     if (done.length) h += '<details><summary><h2>' + L('✓ हो गया (36 घंटे) — DONE · ', '✓ DONE (last 36 h) · ') + done.length + '</h2></summary>' + done.map(orderCard).join('') + '</details>';
     $('#tab-orders').innerHTML = h;
-    $('#badge').innerHTML = news.length ? '<span class="badge">' + news.length + '</span>' : '';
-    document.title = (news.length ? '(' + news.length + ') ' : '') + 'HON Kitchen · रसोई';
+    $('#badge').innerHTML = $('#badge2').innerHTML = news.length ? '<span class="badge">' + news.length + '</span>' : '';
+    document.title = (news.length ? '(' + news.length + ') ' : '') + 'Hari Om Niwas';
     if (location.hash && /^#o\d+$/.test(location.hash)) { var el = $(location.hash); if (el) { el.scrollIntoView({ block: 'center' }); history.replaceState(null, '', location.pathname); } }
   }
   function loadOrders() {
@@ -533,7 +621,9 @@
       }).join('');
       var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
         '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + L(' बाकी', ' due') + '</div>' : '') + '</div></div>';
-      var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') + (!isCap() ? '' :
+      var due = s.total - (s.paid ? s.paid.amount : 0);
+      var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') +
+        (due > 0 ? '<div class="row"><button class="btn ghost small" data-qr="' + idx + '" style="flex:1">📲 ' + L('QR दिखाएं · ', 'Show QR · ') + rs(due) + '</button></div>' : '') + (!isCap() ? '' :
         '<div class="row"><button class="btn ghost small" data-add="' + idx + '" style="flex:1">' + B('+ आइटम जोड़ें ', '+ Add item') + '</button>' +
         (s.total ? (s.paid ? '<button class="btn ghost small" data-unpaid="' + idx + '">' + L('पेमेंट हटाएं', 'Undo payment') + '</button>' : '<button class="btn ok small" data-paid="' + idx + '" style="flex:1">' + B('पैसे मिल गए ', 'Paid') + '</button>') : '') + '</div>');
       h += s.current || idx < 1
@@ -545,6 +635,7 @@
   $('#tab-stays').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-add]'))) return openEditor(null, state.stays[+b.getAttribute('data-add')]);
+    if ((b = e.target.closest('[data-qr]'))) { var q = state.stays[+b.getAttribute('data-qr')]; return showQr(q.total - (q.paid ? q.paid.amount : 0), 'Food ' + (q.src || '') + ' ' + q.start + ' to ' + q.end, L('खाना', 'Food') + ' · ' + (q.src || '') + ' ' + dateRange(q.start, q.end)); }
     if ((b = e.target.closest('[data-paid]'))) {
       var s = state.stays[+b.getAttribute('data-paid')];
       $('#panel').innerHTML = '<h3>' + L('पैसे मिल गए · ', 'Paid · ') + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + '</div>' +
@@ -591,17 +682,24 @@
 
   // ---------- me / settings ----------
   function paintMe() {
-    alertState().then(function (st) {
+    var timeout = new Promise(function (r) { setTimeout(function () { r('unsupported'); }, 2500); });
+    Promise.race([alertState().catch(function () { return 'unsupported'; }), timeout]).then(function (st) {
       var how = st === 'install' ? (isIOS ? L('iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।', 'iPhone: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, then open it from there.') : 'Chrome ⋮ → <b>Install app</b>.')
-        : st === 'denied' ? L('फ़ोन की Settings → Notifications → HON Kitchen → Allow. (Blocked in phone settings.)', 'Phone Settings → Notifications → HON Kitchen → Allow.')
+        : st === 'denied' ? L('फ़ोन की Settings → Notifications → Hari Om Niwas → Allow. (Blocked in phone settings.)', 'Phone Settings → Notifications → Hari Om Niwas → Allow.')
         : st === 'unsupported' ? L('यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।', 'This browser can\'t show alerts. Use Chrome (Android) or the home-screen app (iPhone).') : '';
       $('#tab-me').innerHTML = '<div class="card">' + (EN ? 'Signed in as <b>' + esc(nm(me)) + '</b>' : '<b>' + esc(nm(me)) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>') +
         '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">' + B('टेस्ट अलर्ट भेजें', 'Send a test alert to all phones') + '</button>'
           : st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
         (how ? '<div class="tip">' + how + '</div>' : '') + '<div class="meta" id="me-subs"></div></div>' +
+        '<div class="card"><b>📲 ' + L('पेमेंट QR', 'Payment QR') + '</b> <span class="en">' + L('किसी भी चीज़ के लिए — कमरा, खाना, घूमना', 'for anything: room, food, experiences') + '</span>' +
+        '<div class="row"><button class="btn ok" id="me-qr">' + B('QR दिखाएं', 'Show QR') + '</button></div>' +
+        '<label class="f" for="me-upi">UPI ID</label><div class="two"><input class="inp" id="me-upi" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@bank" value="' + esc(state.upi || '') + '">' +
+        '<button class="btn ghost small" id="me-upi-save" style="flex:0 0 auto">' + L('सेव', 'Save') + '</button></div>' +
+        '<div class="meta">' + (state.upi ? L('सभी फ़ोन पर यही QR दिखेगा', 'Every phone shows this QR') : L('अभी UPI ID नहीं डाली', 'No UPI ID yet')) + '</div></div>' +
         '<div class="card"><b>' + L('भाषा', 'Language') + '</b> <span class="en">' + L('सिर्फ़ इस फ़ोन के लिए · this phone only', 'this phone only') + '</span>' +
         '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
         '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
+      if (!paintMe.fresh) { paintMe.fresh = true; loadSettings().then(function () { paintMe.fresh = false; if (state.tab === 'me') paintMe(); }).catch(function () { paintMe.fresh = false; }); }
       api('/api/subs').then(function (j) {
         var by = {}; j.subs.forEach(function (s) { by[s.who] = (by[s.who] || 0) + 1; });
         $('#me-subs').textContent = L('अलर्ट वाले फ़ोन: ', 'Phones with alerts: ') + (Object.keys(by).map(function (w) { return nm(w) + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || L('कोई नहीं', 'none'));
@@ -611,6 +709,14 @@
   $('#tab-me').addEventListener('click', function (e) {
     if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
     if (e.target.closest('#me-test')) return api('/api/test-push', { method: 'POST' }).then(function (j) { say(L('भेजा — sent to ', 'Sent to ') + j.sent + ' phone(s)'); }).catch(fail);
+    if (e.target.closest('#me-qr')) return showQr(0, '', '');
+    if (e.target.closest('#me-upi-save')) {
+      var v = $('#me-upi').value.trim();
+      if (v && !UPI_RE.test(v)) return say(L('UPI ID गलत लग रही है — जैसे name@bank', 'That doesn\'t look like a UPI ID (name@bank)'));
+      if (v === (state.upi || '')) return say('✓');
+      if (state.upi && !window.confirm(L('UPI ID बदलें? सबके फ़ोन पर नया QR दिखेगा।', 'Change the UPI ID? Every phone will show the new QR.'))) return;
+      return api('/api/settings', { method: 'POST', body: { upi: v } }).then(function (j) { state.upi = j.upi || null; paintMe(); say(L('✓ UPI ID सेव', '✓ UPI ID saved')); }).catch(fail);
+    }
     if (e.target.closest('#me-out')) { if (window.confirm(L('लॉग आउट?', 'Sign out?'))) logout(); }
     var lb = e.target.closest('[data-lang]');
     if (lb) {
@@ -629,7 +735,7 @@
   var poll, tickT;
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
-    paintShell(); paintChip(); loadOrders(); ensureMenu().catch(function () {});
+    paintShell(); paintChip(); loadOrders(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
     clearInterval(poll);
     poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); } }, 15000);
     clearInterval(tickT);
