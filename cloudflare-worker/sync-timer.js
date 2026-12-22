@@ -209,9 +209,17 @@ async function handle(request, env) {
     const entry = { from, to, kind };
     if (note) entry.note = note;
     const label = kind === 'direct' ? 'direct booking' : 'closed';
-    await changeBlocked(env,
-      (list) => (list.some((b) => b && b.from === from && b.to === to) ? null : [...list, entry].sort((a, b) => (a.from < b.from ? -1 : 1))),
-      `Block ${short(from)}–${short(to)} (${label}) from dashboard`);
+    // Checked against the saved list itself: the public calendar is minutes behind, so two people could otherwise take the same nights.
+    let hit = null;
+    const saved = await changeBlocked(env, (list) => {
+      hit = null;
+      if (list.some((b) => b && b.from === from && b.to === to)) return null;
+      hit = list.find((b) => b && b.from <= to && from <= b.to) || null;
+      return hit ? null : [...list, entry].sort((a, b) => (a.from < b.from ? -1 : 1));
+    }, `Block ${short(from)}–${short(to)} (${label}) from dashboard`);
+    if (hit) return reply(409, { error: `Those nights overlap another block (nights ${short(hit.from)}–${short(hit.to)}).` });
+    // Exactly these dates were already blocked: fine for a retry, and the app needs to know when it wasn't one.
+    if (!saved) { await startSync(env); return reply(200, { ok: true, already: true }); }
   } else {
     const removed = await changeBlocked(env,
       (list) => { const next = list.filter((b) => !(b && b.from === from && b.to === to)); return next.length === list.length ? null : next; },

@@ -32,7 +32,7 @@
   h2 { font-size: 15px; letter-spacing: .04em; color: var(--olive); margin: 22px 4px 10px; font-weight: 600; }
   .empty { text-align: center; color: var(--faint); padding: 40px 10px; }
   nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--card); border-top: 1px solid var(--sand); padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex: 1; border: 0; background: none; padding: 8px 2px 10px; font-size: 13px; color: var(--faint); position: relative; }
+  nav button { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 8px 0 10px; font-size: 12px; color: var(--faint); position: relative; }
   nav button .ic { display: block; font-size: 22px; line-height: 1.2; }
   nav .badge { position: absolute; top: 4px; left: 50%; margin-left: 8px; display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 13px; }
   .sub { margin: 0 0 6px; }
@@ -131,6 +131,44 @@
   .seg button { flex: 1; border: 1px solid var(--sand); background: var(--card); border-radius: 12px; padding: 12px; font-size: 16px; }
   .seg button[aria-pressed="true"] { background: var(--teak); color: #fff; border-color: var(--teak); }
 
+  /* calendar */
+  .ccard { padding: 10px 8px 12px; }
+  .chead { display: flex; align-items: center; justify-content: space-between; font-size: 20px; color: var(--teak); }
+  .chead button { width: 48px; height: 44px; border: 0; background: none; font-size: 28px; line-height: 1; color: var(--terra); }
+  .cdow { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; color: var(--olive); padding: 4px 0; }
+  .cweek { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--sand); }
+  .cday { border: 0; background: none; padding: 4px 0 0; display: block; text-align: center; vertical-align: top; position: relative; font-size: 15px; border-left: 1px solid var(--tint); display: flex; justify-content: center; align-items: flex-start; }
+  .cday:first-child { border-left: 0; }
+  .cday b { font-weight: 600; width: 26px; height: 26px; line-height: 26px; border-radius: 50%; }
+  .cday:disabled { cursor: default; color: inherit; }
+  .cday.free { background: #E6EBD9; }
+  .cday.lw { box-shadow: inset 0 3px 0 #D9A48E; }
+  .chol i.lwk { width: 14px; height: 3px; border-radius: 0; background: #D9A48E; } .late { color: var(--red); font-weight: 700; }
+  .cday.old b { color: var(--faint); font-weight: 400; }
+  .cday.out b { opacity: .4; }
+  .cday.today b { background: var(--terra); color: #fff; }
+  .cday i, .chol i { width: 6px; height: 6px; border-radius: 50%; background: var(--terra); display: inline-block; }
+  .cday i { position: absolute; top: 6px; right: 5px; }
+  .chol { padding: 0 8px; } .chol i { margin-right: 5px; vertical-align: middle; }
+  .cbar { position: absolute; height: 21px; line-height: 21px; padding: 0 5px; border-radius: 99px; color: #fff; font-size: 11.5px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; pointer-events: none; }
+  .cbar.l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .cbar.r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .cbar.past { opacity: .45; }
+  .cbar.fresh { outline: 2px dashed var(--teak); outline-offset: -2px; }
+  .k-airbnb { background: #D42A4C; } .k-booking { background: #003B95; } .k-ingo { background: #BF4A10; } .k-agoda { background: #5542F6; } .k-direct { background: var(--olive); } .k-closed { background: var(--ink); }
+  .cdot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto; }
+  .crow { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-top: 1px dashed var(--sand); background: none; padding: 12px 0; text-align: left; }
+  .crow:first-child { border-top: 0; }
+  .cmain { flex: 1; } .cmain .dates { display: block; color: var(--faint); font-size: 15px; }
+  .cwhen { font-size: 14px; color: var(--faint); text-align: right; } .cwhen.now { color: var(--terra); font-weight: 700; }
+  .cfree { padding: 4px 14px; }
+  .cfree .meta { padding: 10px 0; }
+  .cfree button { display: flex; width: 100%; justify-content: space-between; gap: 10px; border: 0; border-top: 1px dashed var(--sand); background: none; padding: 12px 0; text-align: left; }
+  .cfree button:first-child { border-top: 0; } .cfree button:disabled { color: inherit; cursor: default; }
+  .cfree span { color: var(--faint); }
+  .ccheck { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; } .ccheck input { width: 22px; height: 22px; accent-color: var(--teak); }
+  #cal-panel .two > * { min-width: 0; } #cal-panel input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 50px; }
+
   /* login */
   .login { max-width: 420px; margin: 0 auto; padding: calc(40px + env(safe-area-inset-top)) 20px; text-align: center; }
   .login h1 { color: var(--teak); font-size: 30px; margin: 10px 0 4px; }
@@ -174,12 +212,14 @@
     <section id="tab-orders"></section>
     <section id="tab-stays" hidden></section>
     <section id="tab-menu" hidden></section>
+    <section id="tab-cal" hidden></section>
     <section id="tab-laundry" hidden></section>
     <section id="tab-exp" hidden></section>
     <section id="tab-me" hidden></section>
   </main>
   <nav>
     <button data-tab="kitchen" aria-current="true"><span class="ic">🍲</span><span id="t-kitchen">रसोई</span><span id="badge"></span></button>
+    <button data-tab="cal"><span class="ic">📅</span><span id="t-cal">कैलेंडर</span><span id="cal-badge"></span></button>
     <button data-tab="laundry"><span class="ic">🧺</span><span id="t-laundry">धुलाई</span></button>
     <button data-tab="exp"><span class="ic">🚕</span><span id="t-exp">घूमना</span></button>
     <button data-tab="me"><span class="ic">⚙️</span><span id="t-me">सेटिंग</span></button>
@@ -187,10 +227,12 @@
 </div>
 
 <div class="sheet" id="sheet" hidden><div class="panel" id="panel"></div></div>
+<div class="sheet" id="cal-sheet" hidden><div class="panel" id="cal-panel"></div></div>
 <div class="qr" id="qr" hidden role="dialog" aria-modal="true" aria-label="Payment QR"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/kitchen/qr.js"></script>
+<script src="/kitchen/cal.js?v=1"></script>
 <script>
 (function () {
   'use strict';
@@ -210,7 +252,7 @@
   function paintShell() {
     document.documentElement.lang = EN ? 'en' : 'hi';
     $('#k-orders').textContent = L('ऑर्डर', 'Orders'); $('#k-stays').textContent = L('बिल', 'Bills'); $('#k-menu').textContent = L('मेन्यू', 'Menu');
-    $('#t-kitchen').textContent = L('रसोई', 'Kitchen'); $('#t-laundry').textContent = L('धुलाई', 'Laundry');
+    $('#t-kitchen').textContent = L('रसोई', 'Kitchen'); $('#t-cal').textContent = L('कैलेंडर', 'Calendar'); $('#t-laundry').textContent = L('धुलाई', 'Laundry');
     $('#t-exp').textContent = L('घूमना', 'Experiences'); $('#t-me').textContent = L('सेटिंग', 'Settings');
     paintTitle();
   }
@@ -302,7 +344,7 @@
       fetch(API + '/api/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(function () {});
       sub.unsubscribe();
     }).catch(function () {});
-    closeQr(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
+    closeQr(); if (cal) cal.signOut(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
   }
 
   // ---------- alerts (push) ----------
@@ -352,25 +394,26 @@
   });
 
   // ---------- tabs ----------
-  // Sections (bottom bar): Kitchen (with Orders / Bills / Menu inside), Laundry, Experiences, Settings.
+  // Sections (bottom bar): Kitchen (with Orders / Bills / Menu inside), Calendar (cal.js), Laundry, Experiences, Settings.
   var KITCHEN = ['orders', 'stays', 'menu'];
   function sectionOf(name) { return KITCHEN.indexOf(name) >= 0 ? 'kitchen' : name; }
   function paintTitle() {
     var sec = sectionOf(state.tab);
-    $('#app-title').innerHTML = sec === 'kitchen' ? B('रसोई ', 'Kitchen') : sec === 'laundry' ? B('धुलाई ', 'Laundry') : sec === 'exp' ? B('घूमना ', 'Experiences') : sec === 'me' ? B('सेटिंग ', 'Settings') : 'Hari Om Niwas';
+    $('#app-title').innerHTML = sec === 'kitchen' ? B('रसोई ', 'Kitchen') : sec === 'cal' ? B('कैलेंडर ', 'Calendar') : sec === 'laundry' ? B('धुलाई ', 'Laundry') : sec === 'exp' ? B('घूमना ', 'Experiences') : sec === 'me' ? B('सेटिंग ', 'Settings') : 'Hari Om Niwas';
   }
   function tab(name) {
     if (name === 'kitchen') name = state.kTab || 'orders';
     state.tab = name;
     var sec = sectionOf(name);
     if (sec === 'kitchen') state.kTab = name;
-    ['orders', 'stays', 'menu', 'laundry', 'exp', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
+    ['orders', 'stays', 'menu', 'cal', 'laundry', 'exp', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
     $('#ksub').hidden = sec !== 'kitchen';
     Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === sec ? 'true' : 'false'); });
     Array.prototype.forEach.call(document.querySelectorAll('#ksub [data-tab]'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
     paintTitle();
     if (name === 'stays') loadStays();
     if (name === 'menu') loadMenu();
+    if (cal) { if (name === 'cal') cal.enter(); else cal.leave(); }
     if (name === 'laundry' || name === 'exp') paintSoon(name);
     if (name === 'me') {
       paintMe();
@@ -730,23 +773,33 @@
       paintShell(); paintChip(); paintMe(); paintOrders();
       if (state.tab === 'stays' || state.stays.length) paintStays();
       if (state.menu.length) paintMenu();
+      if (cal) cal.repaint();
       // this phone's alerts follow the same language
       myEndpoint().then(function (ep) { if (ep) return api('/api/lang', { method: 'POST', body: { endpoint: ep, lang: EN ? 'en' : 'hi' } }); }).catch(function () {});
       say(L('✓ भाषा बदली', '✓ English only'));
     }
   });
 
+  // ---------- calendar (cal.js) ----------
+  // Everyone sees it; the booking buttons show only for Ajay and the HON phone, and the dashboard PIN is what actually allows a change.
+  var cal = window.HonCalendar ? window.HonCalendar({
+    $: $, esc: esc, rs: rs, L: L, B: B, say: say, clock: clock, showQr: showQr,
+    en: function () { return EN; }, today: function () { return parts(nowMs()).key; }, now: nowMs,
+    manager: function () { return me === 'ajay' || me === 'hon'; },
+    upi: function () { return state.upi; }, open: function () { return !!token && state.tab === 'cal'; },
+  }) : null;
+
   // ---------- start ----------
-  var poll, tickT;
+  var poll, tickT, calAt = 0;
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
-    paintShell(); paintChip(); loadOrders(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
+    paintShell(); paintChip(); loadOrders(); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } ensureMenu().catch(function () {}); loadSettings().catch(function () {});
     clearInterval(poll);
-    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); } }, 15000);
+    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } } }, 15000);
     clearInterval(tickT);
     tickT = setInterval(function () { if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); if (cal && state.tab === 'cal') cal.refresh(); } });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/kitchen/sw.js', { scope: '/kitchen/' }).then(function (r) { swReg = r; r.update(); }).catch(function () {});
     navigator.serviceWorker.addEventListener('message', function (e) {
