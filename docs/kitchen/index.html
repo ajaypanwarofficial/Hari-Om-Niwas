@@ -214,14 +214,12 @@
     <section id="tab-menu" hidden></section>
     <section id="tab-cal" hidden></section>
     <section id="tab-laundry" hidden></section>
-    <section id="tab-exp" hidden></section>
     <section id="tab-me" hidden></section>
   </main>
   <nav>
     <button data-tab="kitchen" aria-current="true"><span class="ic">🍲</span><span id="t-kitchen">रसोई</span><span id="badge"></span></button>
     <button data-tab="cal"><span class="ic">📅</span><span id="t-cal">कैलेंडर</span><span id="cal-badge"></span></button>
     <button data-tab="laundry"><span class="ic">🧺</span><span id="t-laundry">धुलाई</span></button>
-    <button data-tab="exp"><span class="ic">🚕</span><span id="t-exp">घूमना</span></button>
     <button data-tab="me"><span class="ic">⚙️</span><span id="t-me">सेटिंग</span></button>
   </nav>
 </div>
@@ -253,7 +251,7 @@
     document.documentElement.lang = EN ? 'en' : 'hi';
     $('#k-orders').textContent = L('ऑर्डर', 'Orders'); $('#k-stays').textContent = L('बिल', 'Bills'); $('#k-menu').textContent = L('मेन्यू', 'Menu');
     $('#t-kitchen').textContent = L('रसोई', 'Kitchen'); $('#t-cal').textContent = L('कैलेंडर', 'Calendar'); $('#t-laundry').textContent = L('धुलाई', 'Laundry');
-    $('#t-exp').textContent = L('घूमना', 'Experiences'); $('#t-me').textContent = L('सेटिंग', 'Settings');
+    $('#t-me').textContent = L('सेटिंग', 'Settings');
     paintTitle();
   }
   var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', kTab: 'orders', skew: 0, captain: null, upi: null };
@@ -394,19 +392,19 @@
   });
 
   // ---------- tabs ----------
-  // Sections (bottom bar): Kitchen (with Orders / Bills / Menu inside), Calendar (cal.js), Laundry, Experiences, Settings.
+  // Sections (bottom bar): Kitchen (with Orders / Bills / Menu inside), Calendar (cal.js), Laundry, Settings.
   var KITCHEN = ['orders', 'stays', 'menu'];
   function sectionOf(name) { return KITCHEN.indexOf(name) >= 0 ? 'kitchen' : name; }
   function paintTitle() {
     var sec = sectionOf(state.tab);
-    $('#app-title').innerHTML = sec === 'kitchen' ? B('रसोई ', 'Kitchen') : sec === 'cal' ? B('कैलेंडर ', 'Calendar') : sec === 'laundry' ? B('धुलाई ', 'Laundry') : sec === 'exp' ? B('घूमना ', 'Experiences') : sec === 'me' ? B('सेटिंग ', 'Settings') : 'Hari Om Niwas';
+    $('#app-title').innerHTML = sec === 'kitchen' ? B('रसोई ', 'Kitchen') : sec === 'cal' ? B('कैलेंडर ', 'Calendar') : sec === 'laundry' ? B('धुलाई ', 'Laundry') : sec === 'me' ? B('सेटिंग ', 'Settings') : 'Hari Om Niwas';
   }
   function tab(name) {
     if (name === 'kitchen') name = state.kTab || 'orders';
     state.tab = name;
     var sec = sectionOf(name);
     if (sec === 'kitchen') state.kTab = name;
-    ['orders', 'stays', 'menu', 'cal', 'laundry', 'exp', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
+    ['orders', 'stays', 'menu', 'cal', 'laundry', 'me'].forEach(function (t) { $('#tab-' + t).hidden = t !== name; });
     $('#ksub').hidden = sec !== 'kitchen';
     Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === sec ? 'true' : 'false'); });
     Array.prototype.forEach.call(document.querySelectorAll('#ksub [data-tab]'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
@@ -414,7 +412,7 @@
     if (name === 'stays') loadStays();
     if (name === 'menu') loadMenu();
     if (cal) { if (name === 'cal') cal.enter(); else cal.leave(); }
-    if (name === 'laundry' || name === 'exp') paintSoon(name);
+    if (name === 'laundry') paintSoon();
     if (name === 'me') {
       paintMe();
       // fetch the shared UPI ID once per visit; redraw only if it changed and nobody is typing in it
@@ -428,10 +426,9 @@
   }
   $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
   $('#ksub').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
-  function paintSoon(name) {
-    $('#tab-' + name).innerHTML = '<div class="card soon"><div class="big">' + (name === 'laundry' ? '🧺' : '🚕') + '</div><b>' +
-      (name === 'laundry' ? B('धुलाई — जल्द आ रहा है', 'Laundry — coming soon') : B('घूमना — जल्द आ रहा है', 'Experiences — coming soon')) + '</b><div class="meta">' +
-      (name === 'laundry' ? L('हर स्टे की धुलाई, रेट, बाकी पैसे — सब यहाँ।', 'Each stay\'s laundry, rates and what\'s unpaid, all here.') : L('मेहमानों की पूछताछ, सप्लायर, पैसे — सब यहाँ।', 'Guest enquiries, suppliers and money, all here.')) + '</div></div>';
+  function paintSoon() {
+    $('#tab-laundry').innerHTML = '<div class="card soon"><div class="big">🧺</div><b>' + B('धुलाई — जल्द आ रहा है', 'Laundry — coming soon') + '</b><div class="meta">' +
+      L('हर स्टे की धुलाई, रेट, बाकी पैसे — सब यहाँ।', 'Each stay\'s laundry, rates and what\'s unpaid, all here.') + '</div></div>';
   }
 
   // ---------- payment QR (UPI) ----------
@@ -740,7 +737,7 @@
         '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">' + B('टेस्ट अलर्ट भेजें', 'Send a test alert to all phones') + '</button>'
           : st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
         (how ? '<div class="tip">' + how + '</div>' : '') + '<div class="meta" id="me-subs"></div></div>' +
-        '<div class="card"><b>📲 ' + L('पेमेंट QR', 'Payment QR') + '</b> <span class="en">' + L('किसी भी चीज़ के लिए — कमरा, खाना, घूमना', 'for anything: room, food, experiences') + '</span>' +
+        '<div class="card"><b>📲 ' + L('पेमेंट QR', 'Payment QR') + '</b> <span class="en">' + L('किसी भी चीज़ के लिए — कमरा, खाना', 'for anything: room, food') + '</span>' +
         '<div class="row"><button class="btn ok" id="me-qr">' + B('QR दिखाएं', 'Show QR') + '</button></div>' +
         '<label class="f" for="me-upi">UPI ID</label><div class="two"><input class="inp" id="me-upi" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@bank" value="' + esc(state.upi || '') + '">' +
         '<button class="btn ghost small" id="me-upi-save" style="flex:0 0 auto">' + L('सेव', 'Save') + '</button></div>' +
