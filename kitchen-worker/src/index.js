@@ -132,6 +132,9 @@ async function calendar(env) {
 }
 // Same rule as the /stay gate: every platform entry up to 30 nights, and direct bookings.
 const isStay = (b) => b.nights <= 30 && (b.source !== 'manual' || b.kind === 'direct');
+// The calendar names every dashboard entry "Blocked". Only direct bookings count as stays, so here that name means a direct booking
+// (applied when reading, so orders saved earlier as "Blocked" are fixed too).
+const srcName = (s) => (s === 'Blocked' ? 'Direct' : s);
 async function stayAt(env, ms) {
   const cal = await calendar(env), day = istDate(ms);
   // In-house from check-in day through checkout day (covers late checkouts).
@@ -270,7 +273,7 @@ function orderPush(o, kind, captain) {
 function view(o) {
   return {
     id: o.id, created: o.created, by: o.by, status: o.status,
-    stay: o.stay_uid ? { uid: o.stay_uid, src: o.stay_src, start: o.stay_start, end: o.stay_end } : null,
+    stay: o.stay_uid ? { uid: o.stay_uid, src: srcName(o.stay_src), start: o.stay_start, end: o.stay_end } : null,
     room: o.room, whenKind: o.when_kind, whenText: o.when_text, serveAt: o.serve_at, tooSoon: !!o.too_soon,
     items: JSON.parse(o.items), total: o.total, note: o.note, noteHi: o.note_hi,
     ackBy: o.ack_by, ackAt: o.ack_at, servedBy: o.served_by, servedAt: o.served_at, acks: acksOf(o),
@@ -301,7 +304,7 @@ async function guestOrder(req, env, ctx) {
   const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, room, when_kind, when_text,
       serve_at, too_soon, items, total, note, note_hi, status, alerts, last_alert, token, ip)
       VALUES (?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 1, ?, ?, ?) RETURNING *`)
-    .bind(created, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null,
+    .bind(created, stay ? stay.uid : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null,
       room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip).first();
   // The order is saved: from here nothing may fail the request, or the guest would also send it on WhatsApp.
   ctx.waitUntil(pushAll(env, orderPush(r, 'new'), null, null, { id: r.id, kind: 'new' }).catch(() => {}));
@@ -438,7 +441,7 @@ async function staffRoute(req, env, ctx, url, who) {
     const served = !!body.served;
     const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, when_kind, when_text, serve_at,
         items, total, note, status, ack_by, ack_at, served_by, served_at, acks, alerts, last_alert) VALUES (?, ?, ?, ?, ?, ?, 'time', 'Added by family', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING *`)
-      .bind(t, who, stay ? stay.uid : null, stay ? stay.sourceName : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
+      .bind(t, who, stay ? stay.uid : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
         JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null,
         JSON.stringify({ [who]: t }), served ? MAX_ALERTS : 0).first();
     await log(env, r.id, who, 'added by family: ' + items.map((i) => i.qty + ' × ' + i.name + ' @' + i.price).join(', '));
@@ -453,7 +456,7 @@ async function staffRoute(req, env, ctx, url, who) {
     const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid').all()).results || []).map((x) => [x.stay_uid, x]));
     const map = new Map();
     for (const b of (cal.bookings || []).filter(isStay)) {
-      if (b.end >= since && b.start <= istDate(now() + 2 * 24 * HOUR)) map.set(b.uid, { uid: b.uid, src: b.sourceName, start: b.start, end: b.end, nights: b.nights, orders: [] });
+      if (b.end >= since && b.start <= istDate(now() + 2 * 24 * HOUR)) map.set(b.uid, { uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end, nights: b.nights, orders: [] });
     }
     for (const o of orders) {
       const k = o.stay ? o.stay.uid : 'none-' + istDate(o.created);
