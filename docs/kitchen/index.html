@@ -184,7 +184,8 @@
   .lacts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; } .lacts .btn { flex: none; width: 100%; }
   .btn.wa { background: #1F7A4D; text-align: center; text-decoration: none; display: block; }
   .lslip { background: var(--card); border: 1px solid var(--sand); border-radius: 14px; padding: 14px; white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin: 8px 0; }
-  .lck { width: 24px; height: 24px; accent-color: var(--teak); flex: 0 0 auto; }
+  .lplain { border: 0; background: none; padding: 0; text-align: left; font-size: inherit; color: inherit; } .lpay { flex: 0 0 auto; }
+  .lfix { margin-top: 14px; border-top: 1px dashed var(--sand); padding-top: 12px; } .lfix summary { color: var(--faint); font-size: 16px; padding: 4px 0; }
   #ln-panel input[type=date] { -webkit-appearance: none; appearance: none; min-height: 50px; }
 
   /* login */
@@ -250,7 +251,7 @@
 
 <script src="/kitchen/qr.js"></script>
 <script src="/kitchen/cal.js?v=1"></script>
-<script src="/kitchen/laundry.js?v=1"></script>
+<script src="/kitchen/laundry.js?v=2"></script>
 <script>
 (function () {
   'use strict';

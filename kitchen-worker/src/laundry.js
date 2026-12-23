@@ -16,7 +16,7 @@
 // GET  /api/laundry                         everything the screen needs
 // POST /api/laundry/bundle                  { key, lines:[{id,qty}], stayUid, date, note }        send
 // POST /api/laundry/bundle/:id/edit         { rev, lines, stayUid, date, note }                   before anything is back or paid
-// POST /api/laundry/bundle/:id/back         { rev, lines:[{id,qty}], bill }                       qty = pieces that came back now
+// POST /api/laundry/bundle/:id/back         { rev, lines:[{id,qty}], bill, expected?, pay:{method,amount}? }  qty = pieces that came back now; pay = paid in the same go
 // POST /api/laundry/bundle/:id/unback       { rev }                                               undo back / not found: all at the laundry again
 // POST /api/laundry/bundle/:id/missing      { rev }                                               what is still out can't be found
 // POST /api/laundry/bundle/:id/bill         { rev, bill }                                         null = work it out from the rates
@@ -190,9 +190,18 @@ async function run(req, env, h, url, who, body) {
         let bill = b.bill;
         if (body.bill !== undefined && !b.paid) { bill = body.bill === null ? null : int(body.bill, 0, 200000); if (body.bill !== null && bill === null) throw new Bad('बिल की राशि ठीक नहीं · That bill amount doesn\'t look right.'); }
         const left = lines.filter((l) => out(l) > 0);
-        if (!got.length && bill === b.bill) throw new Bad('कुछ नहीं चुना · Nothing was marked back.');
-        return await change(b, 'lines = ?, open = ?, bill = ?, back_at = ?, back_by = ?', [JSON.stringify(lines), left.length ? 1 : 0, bill, now(), who],
-          'back: ' + (got.join(', ') || 'nothing') + (left.length ? '; still out: ' + left.map((l) => out(l) + ' × ' + l.name).join(', ') : '') + (bill !== b.bill ? '; bill ' + (bill === null ? 'from rates' : '₹' + bill) : ''));
+        // Paid in the same go: the amount paid is the bill
+        const paid = body.pay && !b.paid ? { amount: int(body.pay.amount, 1, 200000), method: ['cash', 'upi'].includes(body.pay.method) ? body.pay.method : 'other' } : null;
+        if (paid && paid.amount === null) throw new Bad('कितने पैसे दिए? · How much was paid?');
+        if (!got.length && (paid || bill === b.bill)) throw new Bad('कुछ नहीं चुना · Nothing was marked back.');
+        // The amount she saw came from the rates, and a rate has changed since
+        if (body.expected !== undefined && !b.paid && bill === null && priced(lines, await rateMap()).sum !== body.expected) throw STALE();
+        const was = { [b.id]: { bill, open: lines.filter((l) => l.price == null).map((l) => l.id) } };
+        const keep = paid ? priced(lines, await rateMap()).lines : lines;       // a paid bill keeps the rates of that day
+        return await change(b, 'lines = ?, open = ?, bill = ?, paid = ?, back_at = ?, back_by = ?', [JSON.stringify(keep), left.length ? 1 : 0, paid ? paid.amount : bill, paid ? body.key : b.paid, now(), who],
+          'back: ' + (got.join(', ') || 'nothing') + (left.length ? '; still out: ' + left.map((l) => out(l) + ' × ' + l.name).join(', ') : '') + (bill !== b.bill ? '; bill ' + (bill === null ? 'from rates' : '₹' + bill) : ''),
+          paid ? [DB.prepare('INSERT INTO laundry_pays (id, at, who, method, amount, billed, bundles, was) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(body.key, now(), who, paid.method, paid.amount, paid.amount, JSON.stringify([b.id]), JSON.stringify(was)),
+            say('paid ₹' + paid.amount + ' (' + paid.method + ') for #' + b.id)] : []);
       }
       if (act === 'unback') {
         if (body.rev !== b.rev) throw STALE();
@@ -241,10 +250,11 @@ async function run(req, env, h, url, who, body) {
       const q = ids.map(() => '?').join(','), rm = await rateMap();
       const list = await rows(DB.prepare('SELECT * FROM laundry_bundles WHERE removed = 0 AND paid IS NULL AND id IN (' + q + ')').bind(...ids));
       if (list.length !== ids.length) throw STALE();
-      const views = list.map((b) => bundleView(b, rm)), billed = views.reduce((n, b) => n + b.amount, 0);
-      const blank = views.find((b) => b.unknown);
+      const views = list.map((b) => bundleView(b, rm)), total = views.reduce((n, b) => n + b.amount, 0);
+      const blank = views.length > 1 && views.find((b) => b.unknown);
       if (blank) throw new Bad('#' + blank.id + ' का पूरा रेट पता नहीं, पहले उसका बिल डालें · Some rates in #' + blank.id + ' are missing. Enter its bill first.');
-      if (body.billed !== billed) throw STALE();                 // a bill changed while the pay screen was open
+      if (body.billed !== total) throw STALE();                 // a bill changed while the pay screen was open
+      const billed = views.length === 1 && views[0].unknown ? amount : total;      // no rate known: what was paid is the bill
       const was = Object.fromEntries(list.map((b) => [b.id, { bill: b.bill, open: JSON.parse(b.lines).filter((l) => l.price == null).map((l) => l.id) }]));
       const method = ['cash', 'upi'].includes(body.method) ? body.method : 'other';
       // One bill: what was paid is what it cost. Several: each keeps its own bill, and the payment keeps the total.
