@@ -185,6 +185,13 @@
   .btn.wa { background: #1F7A4D; text-align: center; text-decoration: none; display: block; }
   .lslip { background: var(--card); border: 1px solid var(--sand); border-radius: 14px; padding: 14px; white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin: 8px 0; }
   .lplain { border: 0; background: none; padding: 0; text-align: left; font-size: inherit; color: inherit; } .lpay { flex: 0 0 auto; }
+  /* swipe a linen row to the left: Archive / Remove slide in over the count, the name stays readable */
+  .swipe { position: relative; overflow: hidden; border-top: 1px dashed var(--sand); } .swipe:first-child { border-top: 0; }
+  .swipe .crow { border-top: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+  .sacts { position: absolute; top: 0; right: 0; bottom: 0; display: flex; visibility: hidden; transform: translateX(100%); transition: transform .18s ease-out, visibility 0s .18s; }
+  .swipe.drag .sacts { visibility: visible; transition: none; } .swipe.on .sacts { visibility: visible; transition: transform .18s ease-out; }
+  .sacts button { width: 80px; border: 0; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; padding: 4px; } .sarch { background: var(--teak); } .srm { background: var(--red); }
+  @media (prefers-reduced-motion: reduce) { .sacts { transition: none !important; } }
   .lfix { margin-top: 14px; border-top: 1px dashed var(--sand); padding-top: 12px; } .lfix summary { color: var(--faint); font-size: 16px; padding: 4px 0; }
   #ln-panel input[type=date] { -webkit-appearance: none; appearance: none; min-height: 50px; }
 
@@ -251,7 +258,7 @@
 
 <script src="/kitchen/qr.js"></script>
 <script src="/kitchen/cal.js?v=1"></script>
-<script src="/kitchen/laundry.js?v=2"></script>
+<script src="/kitchen/laundry.js?v=3"></script>
 <script>
 (function () {
   'use strict';

@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 -- 23 Dec 2026: laundry (src/laundry.js explains the counts). Rates, counts and the laundry's number are typed in the app, never here.
 CREATE TABLE IF NOT EXISTS laundry_rates (id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, name TEXT NOT NULL, hi TEXT, price INTEGER, ord INTEGER DEFAULT 0, removed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS laundry_items (id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, name TEXT NOT NULL, hi TEXT, rate INTEGER,
-  own INTEGER DEFAULT 0, missing INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, ord INTEGER DEFAULT 0, removed INTEGER DEFAULT 0);
+  own INTEGER DEFAULT 0, missing INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, ord INTEGER DEFAULT 0, removed INTEGER DEFAULT 0,
+  archived INTEGER DEFAULT 0);       -- archived: we own it, but it doesn't go to the laundry
+-- the live table got that column with: ALTER TABLE laundry_items ADD COLUMN archived INTEGER DEFAULT 0;
 CREATE TABLE IF NOT EXISTS laundry_bundles (
   id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, key TEXT UNIQUE, created INTEGER, by TEXT, date TEXT,
   stay_uid TEXT, stay_src TEXT, stay_start TEXT, stay_end TEXT, partner TEXT,

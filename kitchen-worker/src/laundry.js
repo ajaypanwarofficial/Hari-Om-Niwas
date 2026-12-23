@@ -22,7 +22,7 @@
 // POST /api/laundry/bundle/:id/bill         { rev, bill }                                         null = work it out from the rates
 // POST /api/laundry/bundle/:id/remove       { rev }
 // POST /api/laundry/pay                     { key, ids, amount, method } | { undo: payId }
-// POST /api/laundry/item                    { id?, rev?, name, hi, rate, newPrice?, own, missing, gone } | { id, rev, remove:true }
+// POST /api/laundry/item                    { id?, rev?, name, hi, rate, newPrice?, own, missing, gone } | { id, rev, remove:true } | { id, rev, archive:true|false }   archived = ours, but it doesn't go to the laundry
 // POST /api/laundry/rate                    { id?, rev?, name, hi, price } | { id, remove:true }      price null = not known yet
 // POST /api/laundry/partner                 { rev, name, phone }
 
@@ -100,11 +100,12 @@ async function run(req, env, h, url, who, body) {
       partner(), calendar(env),
     ]);
     const rm = await rateMap(), n = await outNow();
+    const itemView = (i) => ({ id: i.id, rev: i.rev, name: i.name, hi: i.hi, rate: i.rate, own: i.own, missing: i.missing, gone: i.gone, laundry: n.get(i.id) || 0, home: i.own - i.missing - (n.get(i.id) || 0) });
     const stays = (cal.bookings || []).filter((b) => isStay(b) && b.start <= today && b.end >= istDate(now() - 14 * DAY))
       .map((b) => ({ uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end })).sort((a, b) => (a.end < b.end ? 1 : -1));
     return json(req, 200, {
       ...extra, now: now(), today, partner: p, rates: rates.map((r) => ({ id: r.id, rev: r.rev, name: r.name, hi: r.hi, price: r.price })),
-      items: items.map((i) => ({ id: i.id, rev: i.rev, name: i.name, hi: i.hi, rate: i.rate, own: i.own, missing: i.missing, gone: i.gone, laundry: n.get(i.id) || 0, home: i.own - i.missing - (n.get(i.id) || 0) })),
+      items: items.filter((i) => !i.archived).map(itemView), archived: items.filter((i) => i.archived).map(itemView),
       bundles: bundles.map((b) => bundleView(b, rm)),
       pays: pays.map((x) => ({ id: x.id, at: x.at, who: x.who, method: x.method, amount: x.amount, bundles: JSON.parse(x.bundles), billed: x.billed })),
       log, stays,
@@ -114,11 +115,12 @@ async function run(req, env, h, url, who, body) {
   // Lines for a new or edited bundle: names and rates are copied in, so later changes never alter an old bill.
   async function buildLines(list, skip, old) {
     if (!Array.isArray(list) || list.length > 100) throw new Bad('Bad list.');
-    const items = new Map((await rows(DB.prepare('SELECT * FROM laundry_items WHERE removed = 0'))).map((i) => [i.id, i]));
+    const items = new Map((await rows(DB.prepare('SELECT * FROM laundry_items WHERE removed = 0 AND archived = 0'))).map((i) => [i.id, i]));
     const rm = await rateMap(), n = await outNow(skip), lines = [];
     for (const x of list) {
       const qty = int(x && x.qty, 0, 999), i = items.get(x && x.id);
-      if (qty === null || !i || lines.some((l) => l.id === i.id)) throw new Bad('यह सामान सूची में नहीं है · That item is not in the list any more.');
+      if (qty === null) throw new Bad('Bad request.');
+      if (!i || lines.some((l) => l.id === i.id)) throw new Bad('यह सामान सूची में नहीं है · That item is not in the list any more.', 409);
       if (!qty) continue;
       const home = i.own - i.missing - (n.get(i.id) || 0);
       if (qty > home) throw new Bad((i.hi || i.name) + ': घर पर सिर्फ़ ' + Math.max(0, home) + ' · only ' + Math.max(0, home) + ' of ' + i.name + ' at home', 409);
@@ -212,6 +214,7 @@ async function run(req, env, h, url, who, body) {
           const i = items.get(l.id), d = i ? Math.min(l.lost, i.missing) : 0;
           if (!i || i.removed || i.own - (i.missing - d) - (n.get(l.id) || 0) - l.back - l.lost < 0) throw new Bad((l.hi || l.name) + ' की गिनती बाद में बदल गई है, इसलिए यह नहीं हो सकता · ' + l.name + ' has gone out again or its count changed since, so this can\'t be undone.', 409);
           if (d) found.push(DB.prepare('UPDATE laundry_items SET missing = missing - ?, rev = rev + 1 WHERE id = ?').bind(d, l.id));
+          if (i.archived) found.push(DB.prepare('UPDATE laundry_items SET archived = 0, rev = rev + 1 WHERE id = ?').bind(l.id));      // out again, so back in the list
           l.back = 0; l.lost = 0;
         }
         return await change(b, 'lines = ?, open = 1, back_at = NULL, back_by = NULL', [JSON.stringify(lines)], 'undo: all at the laundry again', found);
@@ -275,6 +278,13 @@ async function run(req, env, h, url, who, body) {
         if (!old) throw new Bad('Bad request.');
         if (atL) throw new Bad(atL + ' अभी लॉन्ड्री में हैं · ' + atL + ' are at the laundry. Mark them back first.', 409);
         await commit([DB.prepare('UPDATE laundry_items SET removed = 1, rev = rev + 1 WHERE id = ?').bind(old.id), say('item removed: ' + old.name, null, old.id)]);
+        return everything();
+      }
+      if (body.archive !== undefined) {
+        if (!old || typeof body.archive !== 'boolean') throw new Bad('Bad request.');
+        if (body.archive && atL) throw new Bad(atL + ' अभी लॉन्ड्री में हैं · ' + atL + ' are at the laundry. Mark them back first.', 409);
+        if (!!old.archived === body.archive) return everything();
+        await commit([DB.prepare('UPDATE laundry_items SET archived = ?, rev = rev + 1 WHERE id = ?').bind(body.archive ? 1 : 0, old.id), say((body.archive ? 'archived: ' : 'back in the list: ') + old.name, null, old.id)]);
         return everything();
       }
       const name = clean(body.name, 60), hi = clean(body.hi, 60) || null, own = int(body.own, 0, 9999), missing = int(body.missing, 0, 9999), gone = int(body.gone, 0, 9999);
