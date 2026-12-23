@@ -28,3 +28,19 @@ CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 -- ALTER TABLE orders ADD COLUMN acks TEXT;
 -- 9 Dec: each phone's alert language ('hi' default, 'en'). Status 'deleted' = a cancelled order removed from view.
 -- ALTER TABLE subs ADD COLUMN lang TEXT;
+
+-- 23 Dec 2026: laundry (src/laundry.js explains the counts). Rates, counts and the laundry's number are typed in the app, never here.
+CREATE TABLE IF NOT EXISTS laundry_rates (id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, name TEXT NOT NULL, hi TEXT, price INTEGER, ord INTEGER DEFAULT 0, removed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS laundry_items (id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, name TEXT NOT NULL, hi TEXT, rate INTEGER,
+  own INTEGER DEFAULT 0, missing INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, ord INTEGER DEFAULT 0, removed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS laundry_bundles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, rev INTEGER DEFAULT 1, key TEXT UNIQUE, created INTEGER, by TEXT, date TEXT,
+  stay_uid TEXT, stay_src TEXT, stay_start TEXT, stay_end TEXT, partner TEXT,
+  lines TEXT NOT NULL,               -- JSON [{id, name, hi, rate, price, sent, back, lost}]
+  note TEXT, bill INTEGER,           -- bill: what the laundry charged; NULL = work it out from the lines
+  open INTEGER DEFAULT 1,            -- 1 while pieces are still out
+  back_at INTEGER, back_by TEXT, paid TEXT, removed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS laundry_pays (id TEXT PRIMARY KEY, at INTEGER, who TEXT, method TEXT, amount INTEGER, billed INTEGER, bundles TEXT, was TEXT, undone INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS laundry_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, who TEXT, what TEXT, bundle INTEGER, item INTEGER);
+-- one row per change: n makes changes take turns, key makes a repeated request harmless
+CREATE TABLE IF NOT EXISTS laundry_lock (n INTEGER PRIMARY KEY, key TEXT UNIQUE);

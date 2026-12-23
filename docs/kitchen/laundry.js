@@ -1,0 +1,421 @@
+// Hari Om Niwas app — the Laundry section: send, get back, pay; what linen we have; rates; the laundry itself.
+//
+// Anyone signed in can do everything (no captain). Counts, rates and the laundry's number come from the
+// app's server (kitchen-worker/src/laundry.js), never from this public file.
+// WhatsApp slips open WhatsApp with the message typed in; the person presses send.
+window.HonLaundry = function (x) {
+  'use strict';
+  var $ = x.$, esc = x.esc, rs = x.rs, L = x.L, B = x.B, say = x.say;
+  var LATE_DAYS = 4;            // after this many days at the laundry, the day count turns red
+  var data = null, err = false, view = 'now', epoch = 0, busy = false, f = null;   // f = the open sheet and what is typed in it
+  var turn = 0;                 // goes up with every change saved here, so an older reply can't overwrite it
+  var pend = null;              // a change whose answer never came: it may or may not have been saved
+  var root = $('#tab-laundry'), sheet = $('#ln-sheet'), panel = $('#ln-panel');
+
+  // ---------- small helpers ----------
+  function name(i) { return x.en() ? i.name : i.hi || i.name; }
+  function both(i) { return i.hi && i.hi !== i.name ? i.hi + ' / ' + i.name : i.name; }     // for the laundry: Hindi and English
+  function pcs(n) { return n + L(' पीस', n === 1 ? ' piece' : ' pieces'); }
+  function out(l) { return l.sent - l.back - l.lost; }
+  function newKey() { var a = new Uint8Array(12), s = ''; crypto.getRandomValues(a); for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2); return s; }
+  function dm(k) { var d = new Date(k + 'T00:00:00Z'); return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]; }
+  function age(k) { return Math.round((Date.parse(data.today) - Date.parse(k)) / 864e5); }
+  function ago(n) { return n <= 0 ? L('आज', 'today') : n === 1 ? L('कल (बीता)', 'yesterday') : L(n + ' दिन पहले', n + ' days ago'); }
+  function istKey(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); }
+  function stayTxt(s) { return s ? esc(s.src === 'Direct' ? L('डायरेक्ट', 'Direct') : s.src) + ' · ' + x.dateRange(s.start, s.end) : ''; }
+  function by(id, list) { return (list || []).filter(function (o) { return String(o.id) === String(id); })[0]; }
+  function bundle(id) { return data && by(id, data.bundles); }
+  function linesTxt(ls, n) { return ls.map(function (l) { return esc(name(l)) + ' × ' + n(l); }).join(', '); }
+  function openOnes() { return data.bundles.filter(function (b) { return b.out > 0; }); }
+  function free(b) { return !b.paid && !b.unknown && b.amount === 0; }                             // washed for nothing: nothing to pay
+  function unpaid() { return data.bundles.filter(function (b) { return !b.paid && !free(b); }); }
+  function money(b) { return b.unknown ? (b.amount ? rs(b.amount) + ' + ?' : '₹ ?') : rs(b.amount); }
+  function num(id) { var v = $('#' + id, panel).value.replace(/[₹,\s]/g, ''); return v === '' ? null : /^\d+$/.test(v) ? +v : NaN; }
+
+  // ---------- WhatsApp slips (always Hindi + English, whatever this phone's language is) ----------
+  function wa(text) { return 'https://wa.me/' + (data.partner.phone || '') + '?text=' + encodeURIComponent(text); }
+  function waBtn(text, big) {
+    return '<a class="btn wa' + (big ? '' : ' small') + '" href="' + esc(wa(text)) + '" target="_blank" rel="noopener">' + L('WhatsApp पर भेजें', 'Send on WhatsApp') + '</a>';
+  }
+  function slipSent(b) {
+    var t = ['*Hari Om Niwas — धुलाई / Laundry #' + b.id + '*', dm(b.date) + ' ' + b.date.slice(0, 4), ''];
+    b.lines.forEach(function (l) { t.push('• ' + both(l) + ' × ' + l.sent + (l.price == null ? '' : ' @ ₹' + l.price + ' = ₹' + l.price * l.sent)); });
+    t.push('', 'कुल पीस / Total pieces: *' + b.pieces + '*');
+    if (b.bill != null) t.push('बिल / Bill: *₹' + b.bill + '*');
+    else if (b.expected) t.push('हिसाब / Amount: *₹' + b.expected + '*' + (b.unknown ? ' + ' + b.unknown + ' पीस का रेट बताएं / please tell the rate for ' + b.unknown + ' pcs' : ''));
+    else t.push('कृपया रेट बताएं / Please tell the rate');
+    if (b.note) t.push('नोट / Note: ' + b.note);
+    return t.join('\n');
+  }
+  function slipBack(b) {
+    var t = ['*Hari Om Niwas — धुलाई / Laundry #' + b.id + '*'], left = b.lines.filter(function (l) { return out(l) + l.lost > 0; });
+    var got = b.lines.reduce(function (n, l) { return n + l.back; }, 0);
+    t.push('वापस मिले / Received: *' + got + ' / ' + b.pieces + '*');
+    if (left.length) { t.push('', '*बाकी हैं / Not received:*'); left.forEach(function (l) { t.push('• ' + both(l) + ' × ' + (out(l) + l.lost)); }); }
+    else t.push('सब मिल गया, धन्यवाद / All received, thank you');
+    if (!b.unknown) t.push('', 'बिल / Bill: *₹' + b.amount + '*' + (b.paid ? ' (चुका दिया / paid)' : ''));
+    return t.join('\n');
+  }
+  function slipPaid(p) {
+    return ['*Hari Om Niwas*', 'भुगतान / Paid: *₹' + p.amount + '* (' + (p.method === 'upi' ? 'UPI' : p.method === 'cash' ? 'नकद / Cash' : '—') + ')', 'तारीख / Date: ' + dm(istKey(p.at)),
+      'धुलाई / Laundry: ' + p.bundles.map(function (i) { return '#' + i; }).join(', ')].join('\n');
+  }
+
+  // ---------- loading ----------
+  function take(j) { data = j; err = false; paint(); return j; }
+  function ask(path, opt) {     // never wait for ever on a bad network
+    var c = window.AbortController ? new AbortController() : null, t = c && setTimeout(function () { c.abort(); }, 15000);
+    return x.api('/api/laundry' + path, Object.assign({ signal: c ? c.signal : undefined }, opt || {})).then(function (j) { clearTimeout(t); return j; }, function (er) { clearTimeout(t); throw er; });
+  }
+  // `under`: also bring new numbers in while a sheet is open (only for a half-filled "send")
+  function load(under) {
+    var e = epoch, n = turn;
+    return ask('').then(function (j) {
+      if (e !== epoch || n !== turn || busy || (f && !under)) return;
+      pend = null; take(j);
+      if (f && f.kind === 'send' && !f.id) data.items.forEach(function (i) { if (i.id in f.max) { f.max[i.id] = i.home; var h = $('#h-' + i.id, panel); if (h) h.textContent = i.home; } });
+    }).catch(function () { if (e !== epoch) return; err = true; if (!data) paint(); });
+  }
+  // Every change answers with the whole fresh picture. The key makes a repeat harmless.
+  function post(path, body, then) {
+    if (busy) return;
+    if (!body.key) body.key = newKey();
+    busy = true; lock(true);
+    var e = epoch, go = $('#l-go', panel), was = go && go.innerHTML;
+    if (go) go.textContent = L('सेव हो रहा है…', 'Saving…');
+    ask(path, { method: 'POST', body: body }).then(function (j) {
+      busy = false; if (e !== epoch) return;
+      turn++; pend = null; take(j); lock(false); then(j);
+    }).catch(function (er) {
+      busy = false; if (e !== epoch) return;
+      lock(false); disarm(); if (go) go.innerHTML = was;
+      if (er.message === 'login') return;
+      if (!er.status || er.status >= 500) { turn++; pend = { path: path, body: body, then: then }; return openPend(); }
+      x.fail(er);
+      // Someone else changed it: get the new numbers. A half-filled "send" stays open; the rest must be opened afresh.
+      if (er.status === 409 || er.status === 404) { if (f && f.kind === 'send' && !f.id) load(true); else { close(); load(); } }
+    });
+  }
+  // No answer came. The only safe step is to send exactly the same thing again.
+  function openPend() {
+    f = { kind: 'pend' };
+    open('<h3>' + L('नेटवर्क नहीं मिला', 'No network') + '</h3><div class="warn">' + L('पता नहीं चला कि सेव हुआ या नहीं। नीचे दबाएं — दो बार नहीं लिखा जाएगा।', 'We can\'t tell if this was saved. Tap below. It will not be saved twice.') + '</div>' + foot('again', L('दोबारा भेजें', 'Try again')));
+  }
+  function lock(on) { Array.prototype.forEach.call(panel.querySelectorAll('button[data-l]'), function (b) { b.disabled = on || b.hasAttribute('data-dis'); }); }
+
+  // ---------- the three screens ----------
+  function paint() {
+    if (!x.open()) return;
+    if (!data) {
+      root.innerHTML = '<div class="empty">' + (err ? L('नहीं खुला — नेटवर्क देखें', 'Couldn\'t open. Check the network.') + '<div class="row"><button class="btn small ghost" data-l="retry" style="flex:1">' + L('दोबारा', 'Try again') + '</button></div>' : '…') + '</div>';
+      return;
+    }
+    root.innerHTML = '<div class="seg sub" id="lsub">' + [['now', L('धुलाई', 'Laundry')], ['items', L('सामान', 'Linen')], ['acc', L('हिसाब', 'Money')]].map(function (t) {
+      return '<button data-l="view" data-v="' + t[0] + '" aria-pressed="' + (view === t[0]) + '">' + t[1] + '</button>';
+    }).join('') + '</div>' + (view === 'now' ? nowHtml() : view === 'items' ? itemsHtml() : accHtml());
+  }
+
+  function dueCard() {
+    var u = unpaid(), sum = u.reduce(function (n, b) { return n + b.amount; }, 0), unk = u.some(function (b) { return b.unknown; });
+    if (!u.length) return '<div class="card"><b>✅ ' + L('कुछ देना बाकी नहीं', 'Nothing to pay') + '</b></div>';
+    return '<div class="card"><div class="ltop"><div><b>' + L('देना बाकी', 'To pay') + '</b><div class="meta" style="margin:2px 0 0">' + u.length + L(' बिल', u.length === 1 ? ' bill' : ' bills') + (unk ? ' · ' + L('कुछ रेट पता नहीं', 'some rates missing') : '') +
+      '</div></div><div class="lsum late">' + (sum ? rs(sum) : '₹ ?') + (sum && unk ? ' +' : '') + '</div></div><div class="row"><button class="btn small" data-l="pay">' + L('पैसे दिए', 'Record a payment') + '</button></div></div>';
+  }
+  function bundleCard(b) {
+    var n = age(b.date), part = b.out < b.pieces;
+    return '<div class="card"><div class="ltop" data-l="open" data-id="' + b.id + '"><div><span class="when" style="font-size:20px">#' + b.id + ' · ' + pcs(b.out) + '</span><div class="dates">' + dm(b.date) + ' · <span class="' + (n >= LATE_DAYS ? 'late' : '') + '">' + ago(n) + '</span></div>' +
+      (b.stay ? '<div class="dates">' + stayTxt(b.stay) + '</div>' : '') + '</div><div class="lsum">' + money(b) + (b.paid ? '<br><span class="tag paid">' + L('चुकाया', 'Paid') + '</span>' : '') + '</div></div>' +
+      '<div class="llist">' + linesTxt(b.lines.filter(function (l) { return out(l) > 0; }), out) + '</div>' +
+      (part ? '<div class="warn">' + L('बाकी वापस आ चुका है', 'The rest is already back') + '</div>' : '') +
+      '<div class="row"><button class="btn ok small" data-l="back" data-id="' + b.id + '">' + L('वापस आ गया', 'It\'s back') + '</button><button class="btn ghost small" data-l="open" data-id="' + b.id + '">' + L('देखें', 'Details') + '</button></div></div>';
+  }
+  function doneRow(b) {
+    return '<button class="crow" data-l="open" data-id="' + b.id + '"><span class="cmain"><b>#' + b.id + '</b> · ' + pcs(b.pieces) + '<span class="dates">' + dm(b.date) + (b.stay ? ' · ' + stayTxt(b.stay) : '') + '</span></span><span class="cwhen"><b style="color:var(--ink);font-size:17px">' + money(b) + '</b><br>' +
+      (b.paid ? '<span class="tag paid">' + L('चुकाया', 'Paid') + '</span>' : free(b) ? '<span class="tag">' + L('मुफ़्त', 'Free') + '</span>' : '<span class="tag due">' + L('बाकी', 'Unpaid') + '</span>') + '</span></button>';
+  }
+  function nowHtml() {
+    var o = openOnes(), done = data.bundles.filter(function (b) { return b.out === 0; }), miss = data.items.filter(function (i) { return i.missing > 0; });
+    return '<button class="btn" data-l="send" style="width:100%;margin:12px 0">🧺 ' + B('कपड़े भेजें', 'Send laundry') + '</button>' +
+      '<h2>' + L('लॉन्ड्री में', 'At the laundry') + '</h2>' + (o.length ? o.map(bundleCard).join('') : '<div class="card"><span class="meta">' + L('अभी कुछ नहीं गया है। सब घर पर है।', 'Nothing is out right now.') + '</span></div>') +
+      '<h2>' + L('पैसे', 'Money') + '</h2>' + dueCard() +
+      (miss.length ? '<h2>' + L('नहीं मिल रहा', 'Can\'t find') + '</h2><div class="card">' + miss.map(function (i) { return '<button class="crow" data-l="item" data-id="' + i.id + '"><span class="cmain">' + esc(name(i)) + '</span><b class="late">' + i.missing + '</b></button>'; }).join('') + '</div>' : '') +
+      (done.length ? '<h2>' + L('वापस आ चुका', 'Came back') + '</h2><div class="card">' + done.slice(0, 5).map(doneRow).join('') + (done.length > 5 ? '<button class="crow" data-l="view" data-v="acc"><span class="cmain">' + L('सब देखें', 'See all') + '</span></button>' : '') + '</div>' : '');
+  }
+
+  function itemsHtml() {
+    return '<h2>' + L('हमारा सामान', 'Our linen') + '</h2><div class="card">' + data.items.map(function (i) {
+      return '<button class="crow" data-l="item" data-id="' + i.id + '"><span class="cmain"><b>' + esc(name(i)) + '</b><span class="dates">🏠 ' + i.home + L(' घर पर', ' home') + (i.laundry ? ' · 🧺 ' + i.laundry + L(' लॉन्ड्री में', ' at laundry') : '') + (i.missing ? ' · <span class="late">❓ ' + i.missing + L(' नहीं मिल रहे', ' can\'t find') + '</span>' : '') + '</span></span><b class="lnum">' + i.own + '</b></button>';
+    }).join('') + '<div class="row"><button class="btn small ghost" data-l="item" style="flex:1">＋ ' + L('नया सामान', 'Add an item') + '</button></div></div>' +
+      '<h2>' + L('रेट', 'Rates') + '</h2><div class="card">' + data.rates.map(function (r) {
+        return '<button class="crow" data-l="rate" data-id="' + r.id + '"><span class="cmain">' + esc(name(r)) + '</span>' + (r.price == null ? '<span class="tag due">' + L('रेट डालें', 'Add rate') + '</span>' : '<b>' + rs(r.price) + '</b>') + '</button>';
+      }).join('') + '<div class="row"><button class="btn small ghost" data-l="rate" style="flex:1">＋ ' + L('नया रेट', 'Add a rate') + '</button></div></div>' +
+      '<h2>' + L('हमारी लॉन्ड्री', 'Our laundry') + '</h2><div class="card"><button class="crow" data-l="partner"><span class="cmain"><b>' + esc(data.partner.name || L('नाम डालें', 'Add the name')) + '</b><span class="dates">' + (data.partner.phone ? 'WhatsApp: +' + esc(data.partner.phone) : L('WhatsApp नंबर डालें', 'Add the WhatsApp number')) + '</span></span><span class="cwhen">' + L('बदलें', 'Change') + '</span></button></div>';
+  }
+
+  function accHtml() {
+    var ym = data.today.slice(0, 7), p = new Date(ym + '-01T00:00:00Z'); p.setUTCMonth(p.getUTCMonth() - 1);
+    var last = p.toISOString().slice(0, 7), sum = function (m) { return data.pays.filter(function (q) { return istKey(q.at).slice(0, 7) === m; }).reduce(function (n, q) { return n + q.amount; }, 0); };
+    var word = { sent: 'भेजा', back: 'वापस', changed: 'बदला', deleted: 'हटाया', 'not found': 'नहीं मिला', bill: 'बिल', 'new item': 'नया सामान', 'item removed': 'सामान हटाया', rate: 'रेट', 'new rate': 'नया रेट', 'rate removed': 'रेट हटाया', 'payment undone': 'भुगतान हटाया', undo: 'गलती सुधारी' };
+    var more = [['still out: ', 'बाकी: '], ['worked out from the rates', 'रेट से'], ['from rates', 'रेट से'], ['all at the laundry again', 'सब फिर लॉन्ड्री में'], ['; bill ₹', '; बिल ₹'], ['; bills came to ', '; बिल थे '], ['laundry is now ', 'लॉन्ड्री: '], ['not found ', 'नहीं मिल रहे '], ['lost or torn ', 'फटे/खोए '], ['total ', 'कुल '], ['name was ', 'पहले नाम: '], ['rate changed', 'रेट बदला'], ['nothing', 'कुछ नहीं'], [') for #', '): #'], ['(cash)', '(नकद)'], ['(upi)', '(UPI)']];
+    var named = data.items.concat(data.rates).filter(function (i) { return i.hi; }).sort(function (a, b) { return b.name.length - a.name.length; });
+    var logTxt = function (w) {
+      if (x.en()) return w;
+      var k = w.split(':')[0]; w = word[k] && k !== w ? word[k] + w.slice(k.length) : w.replace(/^paid /, 'चुकाया ');
+      more.forEach(function (m) { w = w.split(m[0]).join(m[1]); });
+      named.forEach(function (i) { w = w.split(i.name).join(i.hi); });
+      return w;
+    };
+    return '<h2>' + L('बाकी', 'Pending') + '</h2>' + dueCard() + (unpaid().length ? '<div class="card">' + unpaid().map(doneRow).join('') + '</div>' : '') +
+      '<h2>' + L('चुकाया', 'Paid') + '</h2><div class="card"><div class="two" style="text-align:center"><div><div class="lsum">' + rs(sum(ym)) + '</div><span class="dates">' + L('इस महीने', 'This month') + '</span></div><div><div class="lsum">' + rs(sum(last)) + '</div><span class="dates">' + L('पिछले महीने', 'Last month') + '</span></div></div></div>' +
+      (data.pays.length ? '<div class="card">' + data.pays.map(function (q) {
+        return '<button class="crow" data-l="payment" data-id="' + esc(q.id) + '"><span class="cmain"><b>' + rs(q.amount) + '</b> · ' + (q.method === 'upi' ? 'UPI' : q.method === 'cash' ? L('नकद', 'Cash') : '—') + '<span class="dates">' + dm(istKey(q.at)) + ' · ' + esc(x.nm(q.who)) + ' · ' + q.bundles.map(function (i) { return '#' + i; }).join(', ') + '</span></span><span class="tag paid">✓</span></button>';
+      }).join('') + '</div>' : '') +
+      '<h2>' + L('सारी धुलाई', 'All laundry') + '</h2><div class="card">' + (data.bundles.length ? data.bundles.map(doneRow).join('') : '<span class="meta">' + L('अभी कुछ नहीं', 'Nothing yet') + '</span>') + '</div>' +
+      '<details class="card"><summary><b>' + L('किसने क्या किया', 'Who did what') + '</b> ▾</summary><table class="bill">' + data.log.map(function (g) {
+        return '<tr><td><span class="t">' + dm(istKey(g.at)) + ', ' + x.clock(g.at) + ' · ' + esc(x.nm(g.who)) + '</span><br>' + (g.bundle ? '#' + g.bundle + ' ' : '') + esc(logTxt(g.what)) + '</td><td></td></tr>';
+      }).join('') + '</table></details>';
+  }
+
+  // ---------- sheets ----------
+  function open(html) { panel.innerHTML = html; sheet.hidden = false; panel.scrollTop = 0; }
+  function close() { f = null; sheet.hidden = true; panel.innerHTML = ''; }
+  function foot(act, label, cls) { return '<div class="lfoot"><button class="btn ghost" data-l="close">' + L('बंद', 'Close') + '</button><button class="btn ' + (cls || '') + '" id="l-go" data-l="' + act + '">' + label + '</button></div>'; }
+  function stepper(k, n) { return '<div class="step"><button data-l="dec" data-k="' + k + '" aria-label="−">−</button><span id="q-' + k + '">' + n + '</span><button data-l="inc" data-k="' + k + '" aria-label="+">+</button></div>'; }
+  // Second tap needed for anything that removes or undoes
+  function armed(b, text) { if (b.getAttribute('data-sure')) return Date.now() - b.getAttribute('data-sure') > 600; disarm(); b.setAttribute('data-was', b.innerHTML); b.setAttribute('data-sure', Date.now()); b.textContent = text || L('पक्का? दोबारा दबाएं', 'Sure? Tap again'); return false; }
+  function disarm() { Array.prototype.forEach.call(panel.querySelectorAll('[data-sure]'), function (b) { b.innerHTML = b.getAttribute('data-was'); b.removeAttribute('data-sure'); }); }
+
+  // Send (new) or edit. q = counts by item id
+  function openSend(b) {
+    var q = {}, max = {};
+    data.items.forEach(function (i) { var had = b && by(i.id, b.lines); q[i.id] = had ? had.sent : 0; max[i.id] = i.home + (had ? had.sent : 0); });
+    var opts = data.stays.slice();
+    if (b && b.stay && !opts.some(function (s) { return s.uid === b.stay.uid; })) opts.unshift(b.stay);
+    // The stay most likely being washed: the one that checked out last, else the guest here now
+    var gone = opts.filter(function (s) { return s.end <= data.today; })[0], pick = b ? (b.stay ? b.stay.uid : '') : (gone || opts[0] || {}).uid || '';
+    var last = data.bundles[0];
+    f = { kind: 'send', id: b && b.id, rev: b && b.rev, q: q, max: max, last: !b && last ? last : null };
+    open('<h3>' + (b ? '#' + b.id + ' ' + L('बदलें', 'Change') : B('क्या-क्या जा रहा है? ', 'What is going?')) + '</h3>' +
+      (f.last ? '<button class="btn small ghost" data-l="same" style="width:100%">↻ ' + L('पिछली बार जैसा', 'Same as last time') + '</button>' : '') +
+      data.items.map(function (i) {
+        return '<div class="ed"><div class="n">' + esc(name(i)) + '<span class="dates lhome">🏠 <span id="h-' + i.id + '">' + max[i.id] + '</span></span></div>' + stepper(i.id, q[i.id]) + '</div>';
+      }).join('') +
+      '<label class="f" for="l-stay">' + L('किस स्टे का?', 'From which stay?') + '</label><select class="inp" id="l-stay">' + opts.map(function (s) { return '<option value="' + esc(s.uid) + '"' + (s.uid === pick ? ' selected' : '') + '>' + stayTxt(s) + '</option>'; }).join('') + '<option value=""' + (pick ? '' : ' selected') + '>' + L('किसी स्टे का नहीं', 'Not from a stay') + '</option></select>' +
+      '<label class="f" for="l-date">' + L('तारीख', 'Date') + '</label><input class="inp" type="date" id="l-date" max="' + data.today + '" value="' + (b ? b.date : data.today) + '">' +
+      '<label class="f" for="l-note">' + L('नोट (ज़रूरी नहीं)', 'Note (optional)') + '</label><input class="inp" id="l-note" maxlength="300" value="' + esc(b && b.note || '') + '" placeholder="' + L('जैसे: हल्दी का दाग', 'e.g. turmeric stain') + '">' +
+      '<div class="total"><span id="l-pcs"></span><span id="l-amt"></span></div>' + foot('dosend', b ? L('सेव करें', 'Save') : L('भेज दिया', 'Sent')));
+    sum();
+  }
+  function price(i) { var had = f.id && bundle(f.id) && by(i.id, bundle(f.id).lines), r = by(i.rate, data.rates); return had && had.price != null ? had.price : r ? r.price : null; }
+  function sum() {
+    if (f.kind !== 'send') return;
+    var n = 0, amt = 0, unk = 0;
+    data.items.forEach(function (i) { var q = f.q[i.id] || 0, p = price(i); n += q; if (p == null) unk += q; else amt += p * q; });
+    $('#l-pcs', panel).textContent = pcs(n);
+    $('#l-go', panel).textContent = (f.id ? L('सेव करें', 'Save') : L('भेज दिया', 'Sent')) + (n ? ' · ' + pcs(n) : '');
+    $('#l-amt', panel).innerHTML = rs(amt) + (unk ? '<span class="en" style="display:block;font-size:13px;font-weight:500">+ ' + unk + L(' का रेट नहीं', ' with no rate') + '</span>' : '');
+  }
+  function doSend() {
+    var lines = data.items.filter(function (i) { return f.q[i.id] > 0; }).map(function (i) { return { id: i.id, qty: f.q[i.id] }; });
+    if (!lines.length) return say(L('कम से कम एक चीज़ चुनें', 'Pick at least one item'));
+    var body = { lines: lines, stayUid: $('#l-stay', panel).value, date: $('#l-date', panel).value, note: $('#l-note', panel).value };
+    if (f.id) { var id = f.id; body.rev = f.rev; return post('/bundle/' + id + '/edit', body, function () { done(L('बदल गया', 'Changed'), slipSent(bundle(id)), id); }); }
+    post('/bundle', body, function (j) { done(L('लिख लिया', 'Saved'), slipSent(bundle(j.bundle)), j.bundle); });
+  }
+  // After each step: the slip for the laundry, ready to send
+  function done(title, slip, id) {
+    f = { kind: 'done' };
+    open('<h3>✅ ' + title + (id ? ' · #' + id : '') + '</h3><p class="meta">' + L('अब यह पर्ची ', 'Now send this slip to ') + '<b>' + esc(data.partner.name || L('लॉन्ड्री', 'the laundry')) + '</b>' + L(' को भेजें:', ':') + '</p><div class="lslip">' + esc(slip).replace(/\*([^*\n]+)\*/g, '<b>$1</b>') + '</div>' +
+      (data.partner.phone ? '' : '<div class="warn">' + L('नंबर सेव नहीं है — WhatsApp पूछेगा किसे भेजना है।', 'No number saved, so WhatsApp will ask who to send it to.') + '</div>') +
+      '<div class="lfoot"><button class="btn ghost" data-l="close">' + L('बंद', 'Close') + '</button>' + waBtn(slip, true) + '</div>');
+  }
+
+  // It's back: counts start at everything that is still out
+  function openBack(b) {
+    var q = {}, max = {};
+    b.lines.forEach(function (l) { if (out(l) > 0) q[l.id] = max[l.id] = out(l); });
+    f = { kind: 'back', id: b.id, rev: b.rev, q: q, max: max };
+    open('<h3>#' + b.id + ' · ' + B('गिनकर देखें ', 'Count what came back') + '</h3>' + b.lines.filter(function (l) { return out(l) > 0; }).map(function (l) {
+      return '<div class="ed"><div class="n">' + esc(name(l)) + '<span class="dates lhome">' + L('गए थे ', 'went ') + out(l) + '</span></div>' + stepper(l.id, out(l)) + '</div>';
+    }).join('') + '<div class="warn" id="l-short" hidden></div>' +
+      (b.paid ? '' : '<label class="f" for="l-bill">' + L('लॉन्ड्री का बिल ₹', 'The laundry\'s bill ₹') + '</label><input class="inp" id="l-bill" inputmode="numeric" value="' + (b.bill == null ? '' : b.bill) + '" placeholder="' + (b.unknown ? L('कितना बताया?', 'How much did they say?') : L('खाली = ' + rs(b.expected), 'Empty = ' + rs(b.expected))) + '"><div class="meta" id="l-diff"></div>') +
+      foot('doback', L('सेव करें', 'Save'), 'ok'));
+    backSum();
+  }
+  function backSum() {
+    var b = bundle(f.id), s = $('#l-short', panel), left = b.lines.filter(function (l) { return f.max[l.id] > f.q[l.id]; });
+    s.hidden = !left.length;
+    s.innerHTML = L('अभी बाकी: ', 'Still to come: ') + linesTxt(left, function (l) { return f.max[l.id] - f.q[l.id]; });
+    var d = $('#l-diff', panel); if (!d) return;
+    var v = num('l-bill'), df = v == null || isNaN(v) || b.unknown ? 0 : v - b.expected;
+    d.innerHTML = df ? '<span class="' + (df > 0 ? 'late' : '') + '">' + L('हमारे हिसाब ' + rs(b.expected) + ' से ' + rs(Math.abs(df)) + (df > 0 ? ' ज़्यादा' : ' कम'), rs(Math.abs(df)) + (df > 0 ? ' more' : ' less') + ' than our count of ' + rs(b.expected)) + '</span>' : '';
+  }
+  function doBack() {
+    var b = bundle(f.id), body = { rev: f.rev, lines: Object.keys(f.q).map(function (k) { return { id: +k, qty: f.q[k] }; }) };
+    if ($('#l-bill', panel)) { var v = num('l-bill'); if (isNaN(v) && v !== null) return say(L('बिल में सिर्फ़ नंबर', 'Numbers only in the bill')); body.bill = v; }
+    post('/bundle/' + b.id + '/back', body, function () { var n = bundle(b.id); done(n.out ? L('लिख लिया', 'Saved') : L('सब वापस आ गया', 'All back'), slipBack(n), n.id); });
+  }
+
+  function openBundle(b) {
+    f = { kind: 'bundle', id: b.id, rev: b.rev };
+    var pay = b.paid && by(b.paid, data.pays), touched = b.lines.some(function (l) { return l.back || l.lost; });
+    var act = function (a, t) { return '<button class="btn small ghost lact" data-l="' + a + '" data-id="' + b.id + '">' + t + '</button>'; };
+    open('<h3>' + L('धुलाई', 'Laundry') + ' #' + b.id + '</h3><div class="dates">' + dm(b.date) + ' · ' + esc(x.nm(b.by)) + (b.partner ? ' · ' + esc(b.partner) : '') + (b.stay ? '<br>' + stayTxt(b.stay) : '') + '</div>' +
+      '<table class="bill">' + b.lines.map(function (l) {
+        return '<tr><td>' + esc(name(l)) + ' × ' + l.sent + '<div class="t">' + (l.back ? '✓ ' + l.back + L(' वापस', ' back') : '') + (out(l) ? (l.back ? ' · ' : '') + '🧺 ' + out(l) + L(' लॉन्ड्री में', ' at laundry') : '') + (l.lost ? (l.back ? ' · ' : '') + '<span class="late">❓ ' + l.lost + L(' नहीं मिले', ' not found') + '</span>' : '') + '</div></td><td>' + (l.price == null ? L('रेट नहीं', 'no rate') : rs(l.price * l.sent)) + '</td></tr>';
+      }).join('') + '</table><div class="total"><span>' + (b.bill == null ? L('हिसाब', 'Our count') : L('बिल', 'Bill')) + '</span><span>' + money(b) + '</span></div>' +
+      (b.bill != null && b.bill !== b.expected ? '<div class="meta">' + L('रेट से ', 'By the rates: ') + rs(b.expected) + '</div>' : '') +
+      (b.note ? '<div class="note">' + esc(b.note) + '</div>' : '') +
+      '<div class="' + (b.paid ? 'cap me' : 'cap') + '">' + (b.paid ? '✓ ' + L('चुका दिया', 'Paid') + (pay ? ' · ' + dm(istKey(pay.at)) + ' · ' + (pay.method === 'upi' ? 'UPI' : L('नकद', 'Cash')) + ' · ' + esc(x.nm(pay.who)) + (pay.bundles.length > 1 ? ' · ' + rs(pay.amount) + L(' में ', ' for ') + pay.bundles.length + L(' बिल', ' bills') : '') : '') : free(b) ? L('कुछ देना नहीं', 'Nothing to pay') : L('पैसे देना बाकी', 'Not paid yet')) + '</div>' +
+      '<div class="lacts">' + waBtn(touched ? slipBack(b) : slipSent(b)) +
+      (b.out ? act('back', L('वापस आ गया', 'It\'s back')) : '') + (!b.paid ? act('billsheet', L('बिल डालें', 'Enter the bill')) : '') + (!b.paid && !touched ? act('edit', L('गिनती बदलें', 'Change the counts')) : '') +
+      (b.out ? act('missing', L('बाकी नहीं मिल रहा', 'The rest can\'t be found')) : '') +
+      (touched ? act('unback', L('गलती हुई — सब फिर से लॉन्ड्री में', 'Mistake: it\'s all still at the laundry')) : '') + (!b.paid && !touched ? act('remove', L('हटाएं', 'Delete')) : '') + '</div>' +
+      '<div class="lfoot"><button class="btn ghost" data-l="close" style="flex:1">' + L('बंद', 'Close') + '</button></div>');
+  }
+  function openBill(b, toPay) {
+    f = { kind: 'bill', id: b.id, rev: b.rev, toPay: toPay };
+    open('<h3>#' + b.id + ' · ' + L('लॉन्ड्री का बिल', 'The laundry\'s bill') + '</h3><div class="llist">' + linesTxt(b.lines, function (l) { return l.sent; }) + '</div><label class="f" for="l-bill">₹</label><input class="inp" id="l-bill" inputmode="numeric" value="' + (b.bill == null ? '' : b.bill) + '" placeholder="' + (b.unknown ? '' : L('खाली = ' + rs(b.expected), 'Empty = ' + rs(b.expected))) + '">' + foot('dobill', L('सेव करें', 'Save')));
+  }
+
+  // Pay one or several bills
+  function openPay() {
+    var u = unpaid(), on = {};
+    if (!u.length) return say(L('कुछ बाकी नहीं', 'Nothing to pay'));
+    u.forEach(function (b) { if (!b.unknown && !b.out) on[b.id] = 1; });
+    f = { kind: 'pay', on: on, method: null, typed: false };
+    open('<h3>' + B('कौन से बिल चुकाए? ', 'Which bills were paid?') + '</h3>' + u.map(function (b) {
+      return b.unknown ? '<button class="crow" data-l="billsheet" data-id="' + b.id + '" data-pay="1"><span class="cmain"><b>#' + b.id + '</b> · ' + dm(b.date) + '<span class="dates">' + pcs(b.pieces) + '</span></span><span class="tag due">' + L('पहले बिल डालें', 'Enter the bill first') + '</span></button>'
+        : '<label class="crow"><input type="checkbox" class="lck" data-b="' + b.id + '"' + (on[b.id] ? ' checked' : '') + '><span class="cmain"><b>#' + b.id + '</b> · ' + dm(b.date) + '<span class="dates">' + pcs(b.pieces) + (b.out ? ' · ' + L('अभी लॉन्ड्री में', 'still at the laundry') : '') + '</span></span><b>' + rs(b.amount) + '</b></label>';
+    }).join('') + '<label class="f" for="l-paid">' + L('कितने दिए ₹', 'Amount paid ₹') + '</label><input class="inp" id="l-paid" inputmode="numeric"><div class="meta" id="l-pdiff"></div><label class="f">' + L('कैसे?', 'How?') + '</label><div class="seg"><button data-l="method" data-v="upi" aria-pressed="false">UPI</button><button data-l="method" data-v="cash" aria-pressed="false">' + L('नकद', 'Cash') + '</button></div>' + foot('dopay', L('चुका दिया', 'Paid'), 'ok'));
+    paySum();
+  }
+  function picked() { return unpaid().filter(function (b) { return f.on[b.id]; }); }
+  function paySum() {
+    var t = picked().reduce(function (n, b) { return n + b.amount; }, 0), i = $('#l-paid', panel);
+    if (!f.typed) i.value = t || '';
+    var v = num('l-paid');
+    $('#l-pdiff', panel).textContent = v && v !== t && t ? L('चुने हुए बिल: ', 'Picked bills: ') + rs(t) : '';
+  }
+  function doPay() {
+    var p = picked(), v = num('l-paid');
+    if (!p.length) return say(L('कोई बिल चुनें', 'Pick a bill'));
+    if (!v) return say(L('कितने पैसे दिए?', 'How much was paid?'));
+    if (!f.method) return say(L('UPI या नकद चुनें', 'Pick UPI or cash'));
+    post('/pay', { ids: p.map(function (b) { return b.id; }), billed: p.reduce(function (n, b) { return n + b.amount; }, 0), amount: v, method: f.method }, function (j) { done(L('चुका दिया', 'Paid'), slipPaid(by(j.pay, data.pays))); });
+  }
+  function openPayment(q) {
+    f = { kind: 'payment', id: q.id };
+    open('<h3>' + rs(q.amount) + ' · ' + (q.method === 'upi' ? 'UPI' : L('नकद', 'Cash')) + '</h3><div class="dates">' + dm(istKey(q.at)) + ', ' + x.clock(q.at) + ' · ' + esc(x.nm(q.who)) + '<br>' + q.bundles.map(function (i) { return '#' + i; }).join(', ') + (q.billed !== q.amount ? ' · ' + L('बिल थे ', 'bills came to ') + rs(q.billed) : '') + '</div><div class="lacts">' + waBtn(slipPaid(q)) + '<button class="btn small ghost lact" data-l="unpay">' + L('यह भुगतान हटाएं', 'Undo this payment') + '</button></div><div class="lfoot"><button class="btn ghost" data-l="close" style="flex:1">' + L('बंद', 'Close') + '</button></div>');
+  }
+
+  // Linen, rates, the laundry
+  function names(o) {
+    return '<label class="f" for="l-hi">' + L('नाम', 'Name in Hindi (optional)') + '</label><input class="inp" id="l-hi" maxlength="60" value="' + esc(o && o.hi || '') + '">' + '<label class="f" for="l-en">' + L('English नाम (ज़रूरी नहीं)', 'Name in English') + '</label><input class="inp" id="l-en" maxlength="60" value="' + esc(o && o.name !== o.hi ? o.name : '') + '">';
+  }
+  function gotNames() { var hi = $('#l-hi', panel).value.trim(), en = $('#l-en', panel).value.trim(); return { name: en || hi, hi: hi || null }; }
+  function openItem(i) {
+    f = { kind: 'item', id: i && i.id, rev: i && i.rev, atL: i ? i.laundry : 0, gone: i ? i.gone : 0, q: { own: i ? i.own : 0, missing: i ? i.missing : 0 }, max: { own: 9999, missing: 0 } };
+    var row = function (k, t, s) { return '<div class="ed"><div class="n">' + t + '<span class="dates lhome">' + s + '</span></div>' + stepper(k, f.q[k]) + '</div>'; };
+    var goneRow = function (v, t, h) { return '<div class="ed" id="r-' + v + '"><div class="n">' + t + '<span class="dates lhome" id="' + h + '"></span></div><button class="btn small ghost" data-l="gone" data-v="' + v + '">' + L('1 हटाएं', 'Take 1 off') + '</button></div>'; };
+    var counts = row('own', L('कुल कितने हैं', 'How many we have'), L('नए आए तो +', 'New ones came: +')) +
+      (i ? row('missing', L('नहीं मिल रहे', 'Can\'t find'), L('मिल जाए तो −', 'Found one: −')) + goneRow('home', L('घर पर कोई फट गया', 'One at home is torn'), 'l-gone') + goneRow('miss', L('अब नहीं मिलेगा', 'Lost for good'), 'l-gone2') + '<div class="cap" id="l-where"></div>' : '');
+    open('<h3>' + (i ? esc(name(i)) : L('नया सामान', 'New item')) + '</h3>' + (i ? counts : '') + names(i) + (i ? '' : counts) +
+      '<label class="f" for="l-rate">' + L('कौन सा रेट?', 'Which rate?') + '</label><select class="inp" id="l-rate"><option value="">' + L('रेट पता नहीं', 'No rate yet') + '</option><option value="new">＋ ' + L('नया रेट डालें', 'Type a new rate') + '</option>' + data.rates.map(function (r) { return '<option value="' + r.id + '"' + (i && i.rate === r.id ? ' selected' : '') + '>' + esc(name(r)) + ' · ' + (r.price == null ? '₹ ?' : rs(r.price)) + '</option>'; }).join('') + '</select><input class="inp" id="l-new" inputmode="numeric" placeholder="' + L('एक पीस का ₹', '₹ per piece') + '" style="margin-top:8px;display:none">' +
+      (i ? '<div class="lacts"><button class="btn small ghost lact" data-l="rmitem">' + L('सूची से हटाएं', 'Remove from the list') + '</button></div>' : '') + foot('doitem', L('सेव करें', 'Save')));
+    itemSum();
+  }
+  function itemSum() {
+    f.max.missing = Math.max(0, f.q.own - f.atL);
+    if (f.q.missing > f.max.missing) { f.q.missing = f.max.missing; var s = $('#q-missing', panel); if (s) s.textContent = f.q.missing; }
+    var w = $('#l-where', panel); if (!w) return;
+    w.textContent = '🏠 ' + (f.q.own - f.atL - f.q.missing) + L(' घर पर', ' home') + ' · 🧺 ' + f.atL + L(' लॉन्ड्री में', ' at laundry') + (f.q.missing ? ' · ❓ ' + f.q.missing : '');
+    $('#r-miss', panel).hidden = !f.q.missing; $('#r-miss', panel).style.display = f.q.missing ? '' : 'none';
+    $('#l-gone', panel).textContent = f.gone ? L('अब तक ' + f.gone, f.gone + ' so far') : '';
+  }
+  function openRate(r) {
+    f = { kind: 'rate', id: r && r.id, rev: r && r.rev };
+    var used = r ? data.items.filter(function (i) { return i.rate === r.id; }).map(function (i) { return esc(name(i)); }) : [];
+    open('<h3>' + (r ? esc(name(r)) : L('नया रेट', 'New rate')) + '</h3><label class="f" for="l-price">' + L('एक पीस का ₹', '₹ per piece') + '</label><input class="inp" id="l-price" inputmode="numeric" value="' + (r && r.price != null ? r.price : '') + '" placeholder="' + L('पता नहीं तो खाली', 'Leave empty if not known') + '">' +
+      (used.length ? '<div class="meta">' + L('इन पर लगता है: ', 'Used for: ') + used.join(', ') + '</div>' : '') + names(r) + '<div class="meta">' + L('पुराने बिल नहीं बदलेंगे।', 'Bills already made keep their old rate.') + '</div>' +
+      (r && !used.length ? '<div class="lacts"><button class="btn small ghost lact" data-l="rmrate">' + L('हटाएं', 'Remove') + '</button></div>' : '') + foot('dorate', L('सेव करें', 'Save')));
+  }
+  function openPartner() {
+    f = { kind: 'partner', rev: data.partner.rev || 0 };
+    open('<h3>' + L('हमारी लॉन्ड्री', 'Our laundry') + '</h3><label class="f" for="l-pn">' + L('नाम', 'Name') + '</label><input class="inp" id="l-pn" maxlength="60" value="' + esc(data.partner.name) + '"><label class="f" for="l-pp">WhatsApp ' + L('नंबर', 'number') + '</label><input class="inp" id="l-pp" type="tel" inputmode="tel" value="' + esc(data.partner.phone ? '+' + data.partner.phone : '') + '" placeholder="98…">' + foot('dopartner', L('सेव करें', 'Save')));
+  }
+
+  // ---------- taps ----------
+  function ok(msg) { return function () { close(); say(msg || L('सेव हो गया', 'Saved')); }; }
+  function tap(e) {
+    var b = e.target.closest('[data-l]'); if (!b || busy) return;
+    var a = b.getAttribute('data-l'), id = b.getAttribute('data-id'), k = b.getAttribute('data-k'), u;
+    if (!b.hasAttribute('data-sure')) disarm();
+    if (a === 'retry') { err = false; paint(); return load(); }
+    if (a === 'again' && pend) return post(pend.path, pend.body, pend.then);
+    if (a === 'close') { close(); if (pend) load(); return; }
+    if (!data) return;
+    if (pend && !f && a !== 'view') return openPend();      // settle the unanswered one before starting anything else
+    if (a === 'view') { view = b.getAttribute('data-v'); paint(); return window.scrollTo(0, 0); }
+    if (a === 'send') return openSend();
+    if (a === 'pay') return openPay();
+    if (a === 'partner') return openPartner();
+    if (a === 'item') return openItem(id && by(id, data.items));
+    if (a === 'rate') return openRate(id && by(id, data.rates));
+    if (a === 'payment') return openPayment(by(id, data.pays));
+    if (/^(open|back|edit|billsheet)$/.test(a)) { u = bundle(id); if (!u) return; return a === 'open' ? openBundle(u) : a === 'back' ? openBack(u) : a === 'edit' ? openSend(u) : openBill(u, b.hasAttribute('data-pay')); }
+    if (!f) return;
+    if (a === 'inc' || a === 'dec') {
+      if (a === 'inc' && f.q[k] >= f.max[k]) return say(f.kind === 'back' ? L('इतने ही गए थे', 'That is all that went') : L('इतने ही हैं', 'That is all there is'));
+      if (a === 'dec' && k === 'own' && f.q.own <= f.atL) return say(L(f.atL + ' लॉन्ड्री में हैं', f.atL + ' are at the laundry'));
+      f.q[k] = Math.max(0, f.q[k] + (a === 'inc' ? 1 : -1)); $('#q-' + k, panel).textContent = f.q[k];
+      return f.kind === 'send' ? sum() : f.kind === 'back' ? backSum() : itemSum();
+    }
+    if (a === 'same') {
+      Object.keys(f.q).forEach(function (i) { var l = by(i, f.last.lines); f.q[i] = l ? Math.min(l.sent, f.max[i]) : 0; $('#q-' + i, panel).textContent = f.q[i]; });
+      return sum();
+    }
+    if (a === 'gone') {
+      var miss = b.getAttribute('data-v') === 'miss';
+      if (miss ? !f.q.missing : f.q.own - f.atL - f.q.missing <= 0) return say(L('घर पर कोई नहीं है', 'None at home'));
+      f.gone++; f.q.own--; if (miss) f.q.missing--;
+      $('#q-own', panel).textContent = f.q.own; $('#q-missing', panel).textContent = f.q.missing;
+      return itemSum();
+    }
+    if (a === 'method') { f.method = b.getAttribute('data-v'); Array.prototype.forEach.call(panel.querySelectorAll('[data-l=method]'), function (z) { z.setAttribute('aria-pressed', z === b); }); return; }
+    if (a === 'dosend') return doSend();
+    if (a === 'doback') return doBack();
+    if (a === 'dopay') return doPay();
+    if (a === 'dobill') {
+      var v = num('l-bill'), toPay = f.toPay; if (v !== null && isNaN(v)) return say(L('सिर्फ़ नंबर', 'Numbers only'));
+      return post('/bundle/' + f.id + '/bill', { rev: f.rev, bill: v }, function () { if (toPay) openPay(); else ok()(); });
+    }
+    if (a === 'doitem') { var it = gotNames(); if (!it.name) return say(L('नाम डालें', 'Give it a name')); var np = $('#l-rate', panel).value === 'new' ? num('l-new') : null; if (np !== null && isNaN(np)) return say(L('रेट में सिर्फ़ नंबर', 'Numbers only in the rate')); return post('/item', { id: f.id, rev: f.rev, name: it.name, hi: it.hi, newPrice: np, rate: +$('#l-rate', panel).value || null, own: f.q.own, missing: f.q.missing, gone: f.gone }, ok()); }
+    if (a === 'dorate') { var ra = gotNames(), pr = num('l-price'); if (!ra.name) return say(L('नाम डालें', 'Give it a name')); if (pr !== null && isNaN(pr)) return say(L('रेट में सिर्फ़ नंबर', 'Numbers only in the rate')); return post('/rate', { id: f.id, rev: f.rev, name: ra.name, hi: ra.hi, price: pr }, ok()); }
+    if (a === 'dopartner') return post('/partner', { rev: f.rev, name: $('#l-pn', panel).value, phone: $('#l-pp', panel).value }, ok());
+    if (a === 'missing') { u = bundle(f.id); if (armed(b, L('पक्का? ' + u.out + ' “नहीं मिल रहे” में जाएंगे', 'Sure? ' + u.out + ' will be listed as can\'t find'))) post('/bundle/' + f.id + '/missing', { rev: f.rev }, function () { done(L('लिख लिया', 'Saved'), slipBack(bundle(u.id)), u.id); }); return; }
+    if (a === 'unback' && armed(b)) return post('/bundle/' + f.id + '/unback', { rev: f.rev }, ok(L('ठीक कर दिया', 'Undone')));
+    if (a === 'remove' && armed(b)) return post('/bundle/' + f.id + '/remove', { rev: f.rev }, ok(L('हटाया', 'Deleted')));
+    if (a === 'unpay' && armed(b)) return post('/pay', { undo: f.id }, ok(L('भुगतान हटाया', 'Payment undone')));
+    if (a === 'rmitem' && armed(b)) return post('/item', { id: f.id, rev: f.rev, remove: true }, ok(L('हटाया', 'Removed')));
+    if (a === 'rmrate' && armed(b)) return post('/rate', { id: f.id, rev: f.rev, remove: true }, ok(L('हटाया', 'Removed')));
+  }
+  root.addEventListener('click', tap);
+  sheet.addEventListener('click', function (e) { if (e.target === sheet && !busy && f && !/^(send|back|item|pay|pend)$/.test(f.kind)) return close(); tap(e); });
+  panel.addEventListener('input', function (e) {
+    if (!f) return;
+    if (e.target.id === 'l-rate') $('#l-new', panel).style.display = e.target.value === 'new' ? '' : 'none';
+    if (e.target.id === 'l-bill' && f.kind === 'back') backSum();
+    if (e.target.id === 'l-paid') { f.typed = e.target.value !== ''; paySum(); }
+    if (e.target.classList.contains('lck')) { f.on[e.target.getAttribute('data-b')] = e.target.checked; paySum(); }
+  });
+
+  return {
+    enter: function () { paint(); load(); if (f) sheet.hidden = false; },
+    leave: function () { sheet.hidden = true; },
+    // Never pull new numbers in under an open sheet
+    refresh: function () { if (!f) load(); },
+    repaint: function () { close(); paint(); },
+    signOut: function () { epoch++; busy = false; pend = null; data = null; err = false; view = 'now'; close(); root.innerHTML = ''; },
+  };
+};

@@ -169,6 +169,24 @@
   .ccheck { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; } .ccheck input { width: 22px; height: 22px; accent-color: var(--teak); }
   #cal-panel .two > * { min-width: 0; } #cal-panel input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 50px; }
 
+  /* laundry */
+  #ln-panel { padding-bottom: 0; }
+  .ltop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .ltop .dates, #ln-panel .dates, .crow .dates { color: var(--faint); font-size: 15px; }
+  .lsum { font-size: 22px; font-weight: 800; text-align: right; white-space: nowrap; }
+  .two .lsum { text-align: center; } .two .dates { color: var(--faint); font-size: 15px; }
+  .lsum .tag { font-weight: 500; } .lnum { font-size: 22px; min-width: 34px; text-align: right; }
+  .llist { margin: 10px 0 0; font-size: 16px; line-height: 1.5; }
+  .tag.due { background: #FBE6DF; color: #7A2A12; white-space: nowrap; }
+  .lhome { display: block; font-weight: 400; }
+  #ln-panel .step button { width: 46px; height: 46px; font-size: 26px; } #ln-panel .step span { min-width: 30px; font-size: 20px; }
+  .lfoot { position: sticky; bottom: 0; background: var(--paper); display: flex; gap: 10px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); margin: 8px -16px 0; }
+  .lacts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; } .lacts .btn { flex: none; width: 100%; }
+  .btn.wa { background: #1F7A4D; text-align: center; text-decoration: none; display: block; }
+  .lslip { background: var(--card); border: 1px solid var(--sand); border-radius: 14px; padding: 14px; white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin: 8px 0; }
+  .lck { width: 24px; height: 24px; accent-color: var(--teak); flex: 0 0 auto; }
+  #ln-panel input[type=date] { -webkit-appearance: none; appearance: none; min-height: 50px; }
+
   /* login */
   .login { max-width: 420px; margin: 0 auto; padding: calc(40px + env(safe-area-inset-top)) 20px; text-align: center; }
   .login h1 { color: var(--teak); font-size: 30px; margin: 10px 0 4px; }
@@ -226,11 +244,13 @@
 
 <div class="sheet" id="sheet" hidden><div class="panel" id="panel"></div></div>
 <div class="sheet" id="cal-sheet" hidden><div class="panel" id="cal-panel"></div></div>
+<div class="sheet" id="ln-sheet" hidden><div class="panel" id="ln-panel"></div></div>
 <div class="qr" id="qr" hidden role="dialog" aria-modal="true" aria-label="Payment QR"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/kitchen/qr.js"></script>
 <script src="/kitchen/cal.js?v=1"></script>
+<script src="/kitchen/laundry.js?v=1"></script>
 <script>
 (function () {
   'use strict';
@@ -287,7 +307,7 @@
       method: opt.method || 'GET',
       headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
       body: opt.body ? JSON.stringify(opt.body) : undefined,
-      cache: 'no-store',
+      cache: 'no-store', signal: opt.signal,
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (r.status === 401) { logout(); throw new Error('login'); }
@@ -295,7 +315,7 @@
           state.captain = j.captain; if (!$('#sheet').hidden) closeEditor();
           paintOrders(); if (state.tab === 'stays') paintStays(); if (state.tab === 'menu') paintMenu();
         }
-        if (!r.ok) throw new Error(j.error || 'गड़बड़ हुई — try again');
+        if (!r.ok) { var er = new Error(j.error || 'गड़बड़ हुई — try again'); er.status = r.status; throw er; }
         return j;
       });
     });
@@ -342,7 +362,7 @@
       fetch(API + '/api/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(function () {});
       sub.unsubscribe();
     }).catch(function () {});
-    closeQr(); if (cal) cal.signOut(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
+    closeQr(); if (cal) cal.signOut(); if (laundry) laundry.signOut(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
   }
 
   // ---------- alerts (push) ----------
@@ -412,7 +432,7 @@
     if (name === 'stays') loadStays();
     if (name === 'menu') loadMenu();
     if (cal) { if (name === 'cal') cal.enter(); else cal.leave(); }
-    if (name === 'laundry') paintSoon();
+    if (laundry) { if (name === 'laundry') laundry.enter(); else laundry.leave(); }
     if (name === 'me') {
       paintMe();
       // fetch the shared UPI ID once per visit; redraw only if it changed and nobody is typing in it
@@ -426,10 +446,6 @@
   }
   $('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
   $('#ksub').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) tab(b.getAttribute('data-tab')); });
-  function paintSoon() {
-    $('#tab-laundry').innerHTML = '<div class="card soon"><div class="big">🧺</div><b>' + B('धुलाई — जल्द आ रहा है', 'Laundry — coming soon') + '</b><div class="meta">' +
-      L('हर स्टे की धुलाई, रेट, बाकी पैसे — सब यहाँ।', 'Each stay\'s laundry, rates and what\'s unpaid, all here.') + '</div></div>';
-  }
 
   // ---------- payment QR (UPI) ----------
   // The UPI ID is saved in the app's database (Settings); the QR is drawn on this phone, with the amount filled in when we know it.
@@ -771,6 +787,7 @@
       if (state.tab === 'stays' || state.stays.length) paintStays();
       if (state.menu.length) paintMenu();
       if (cal) cal.repaint();
+      if (laundry) laundry.repaint();
       // this phone's alerts follow the same language
       myEndpoint().then(function (ep) { if (ep) return api('/api/lang', { method: 'POST', body: { endpoint: ep, lang: EN ? 'en' : 'hi' } }); }).catch(function () {});
       say(L('✓ भाषा बदली', '✓ English only'));
@@ -786,17 +803,23 @@
     upi: function () { return state.upi; }, open: function () { return !!token && state.tab === 'cal'; },
   }) : null;
 
+  // ---------- laundry (laundry.js) ----------
+  var laundry = window.HonLaundry ? window.HonLaundry({
+    $: $, esc: esc, rs: rs, L: L, B: B, say: say, fail: fail, api: api, clock: clock, nm: nm, dateRange: dateRange,
+    en: function () { return EN; }, open: function () { return !!token && state.tab === 'laundry'; },
+  }) : null;
+
   // ---------- start ----------
   var poll, tickT, calAt = 0;
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
-    paintShell(); paintChip(); loadOrders(); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } ensureMenu().catch(function () {}); loadSettings().catch(function () {});
+    paintShell(); paintChip(); loadOrders(); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } if (laundry && state.tab === 'laundry') laundry.enter(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
     clearInterval(poll);
-    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } } }, 15000);
+    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } if (laundry && state.tab === 'laundry') laundry.refresh(); } }, 15000);
     clearInterval(tickT);
     tickT = setInterval(function () { if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); if (cal && state.tab === 'cal') cal.refresh(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); if (cal && state.tab === 'cal') cal.refresh(); if (laundry && state.tab === 'laundry') laundry.refresh(); } });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/kitchen/sw.js', { scope: '/kitchen/' }).then(function (r) { swReg = r; r.update(); }).catch(function () {});
     navigator.serviceWorker.addEventListener('message', function (e) {

@@ -23,11 +23,13 @@
 //   POST /api/menu/off                { name, off }
 //   GET  /api/settings                { upi }   shared app settings (anyone signed in)
 //   POST /api/settings                { upi }   '' removes it
+//   /api/laundry...                   linen, bundles, bills: see laundry.js (anyone signed in)
 //
 // Secrets: KITCHEN_PIN (Ajay sets it: npx wrangler secret put KITCHEN_PIN).
 // The push (VAPID) key pair is made by the Worker on first use and kept in D1.
 
 import { MENU, SECTIONS, DETAILS } from './menu.js';
+import { laundry } from './laundry.js';
 import { vapidKeys, sendPush } from './push.js';
 
 const WHO = { mom: 'Mom', dad: 'Dad', ajay: 'Ajay', hon: 'HON phone' };
@@ -348,6 +350,9 @@ async function staffRoute(req, env, ctx, url, who) {
     const r = (await env.DB.prepare('SELECT who, created, last_ok FROM subs').all()).results;
     return json(req, 200, { subs: r });
   }
+
+  // Laundry has no captain: anyone signed in can do everything.
+  if (p === '/api/laundry' || p.startsWith('/api/laundry/')) return laundry(req, env, { json, now, clean, istDate, calendar, isStay, srcName }, url, who, body || {});
 
   const captain = await captainOf(env);
   if (p === '/api/captain' && m === 'POST') {
