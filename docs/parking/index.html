@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parking · Hari Om Niwas</title>
+<meta name="description" content="Where to park when you drive to Hari Om Niwas, Jodhpur.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F3EDE0">
+<meta property="og:title" content="Where to park · Hari Om Niwas">
+<meta property="og:description" content="Under a 50 m walk from our door.">
+<meta property="og:image" content="https://hariomniwas.in/images/parking-map.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23F3EDE0'/%3E%3Cpath d='M8 29V14a8 8 0 0 1 16 0v15' fill='none' stroke='%235C3A28' stroke-width='3'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,500;1,400&family=Work+Sans:wght@400;500&display=swap" rel="stylesheet">
+<!-- Sent to guests BEFORE they arrive. Kept apart from /stay/ on purpose: opening the in-room guide early
+     starts its checkout clock on that phone and can lock the guest out during their stay. -->
+<style>
+  :root { --ground: #F3EDE0; --text: #3B2E22; --heading: #5C3A28; --terra: #A04E2E; --sand: #D9C9AC; --faint: #75684F; --on: #F3EDE0; }
+  @media (prefers-color-scheme: dark) { :root { --ground: #262624; --text: #F3EDE0; --heading: #F3EDE0; --terra: #D9825E; --sand: #5A5044; --faint: #A89A84; --on: #262624; } }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--text); font-family: 'Spectral', Georgia, serif; font-size: 17px; line-height: 1.55; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 16px calc(32px + env(safe-area-inset-bottom)); }
+  .from { font-family: 'Work Sans', sans-serif; font-size: 14px; color: var(--faint); margin: 0; }
+  h1 { font-weight: 500; font-size: 30px; line-height: 1.15; color: var(--heading); margin: 2px 0 10px; }
+  p { margin: 0; }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 1; margin: 16px 0; border: 1.4px solid var(--sand); border-radius: 4px; }
+  .map { display: block; }
+  .btn { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-top: 20px; padding: 12px 18px; border-radius: 3px; background: var(--terra); color: var(--on); font-family: 'Work Sans', sans-serif; font-weight: 500; font-size: 16px; text-decoration: none; }
+  .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  .addr { color: var(--faint); font-size: 15.5px; margin-top: 16px; }
+</style>
+<script>try{var q=location.search;if(/[?&]me=1/.test(q))localStorage.hon_me='1';if(/[?&]me=0/.test(q))localStorage.removeItem('hon_me');var me=localStorage.hon_me=='1'}catch(x){var me=false}if(!me&&/(^|\.)hariomniwas\.in$/.test(location.hostname)){var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=G-N9T654R9V7';document.head.appendChild(s);window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config','G-N9T654R9V7');document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a');if(!a)return;var h=a.href||'',n=null,t=(a.textContent||'').trim().slice(0,40);if(/wa\.me|whatsapp/.test(h)||a.hasAttribute('data-wa'))n=location.pathname.indexOf('/stay')===0?'stay_request':'whatsapp_click';else if(/airbnb\./.test(h))n='airbnb_click';else if(/booking\.com/.test(h))n='booking_click';else if(/[?&]from=/.test(h))n='see_home_click';if(n)gtag('event',n,{link_text:t,link_url:h})},true)}</script>
+</head>
+<body>
+<main>
+  <p class="from">Hari Om Niwas, Jodhpur</p>
+  <h1>Where to park</h1>
+  <p>Park anywhere along the orange line, then follow the blue dots to our door. Either way round works. It's under a 50 m walk.</p>
+  <a class="map" href="../images/parking-map.jpg"><video src="../images/parking-map.mp4" poster="../images/parking-map.jpg" autoplay muted loop playsinline width="1080" height="1080" aria-label="Map: the parking lane, marked orange, and the walk to the Hari Om Niwas entrance on Badla Road"></video></a>
+  <p>Tap the map to zoom in. The Google pin is our front door; the parking lane is just behind the house. Can't find it? Message us and we'll guide you in.</p>
+  <a class="btn" href="https://maps.app.goo.gl/XV8xLP1Rmzg4Cv5o7" target="_blank" rel="noopener">Directions to our door</a>
+  <p class="addr">Badla Road, Mahaveer Nagar, Mahamandir, Jodhpur 342006</p>
+</main>
+</body>
+</html>
