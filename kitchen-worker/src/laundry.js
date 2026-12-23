@@ -4,11 +4,11 @@
 // name and number live only in the database: this file is public.
 //
 // How the numbers fit together, per item:
-//   own      pieces we have (includes the ones we can't find yet)
-//   missing  can't be found right now, still ours
-//   gone     lost for good or torn, already taken out of own (a running count)
+//   own      pieces we have. Torn or lost: it simply goes down
+//   gone     lost at the laundry, already taken out of own (a running count, so that it can be undone)
 //   at laundry = sent - back - lost, over the bundles that are out
-//   at home    = own - at laundry - missing
+//   at home    = own - at laundry
+// (laundry_items.missing is an old column, always 0 since 23 Dec 2026)
 //
 // Every change carries a `key`. A repeat of the same key (double tap, lost reply) changes nothing and answers with the
 // current picture. All changes also take turns: see commit().
@@ -18,12 +18,15 @@
 // POST /api/laundry/bundle/:id/edit         { rev, lines, stayUid, date, note }                   before anything is back or paid
 // POST /api/laundry/bundle/:id/back         { rev, lines:[{id,qty}], bill, expected?, pay:{method,amount}? }  qty = pieces that came back now; pay = paid in the same go
 // POST /api/laundry/bundle/:id/unback       { rev }                                               undo back / not found: all at the laundry again
-// POST /api/laundry/bundle/:id/missing      { rev }                                               what is still out can't be found
+// POST /api/laundry/bundle/:id/missing      { rev }                                               what is still out is lost: off our count
 // POST /api/laundry/bundle/:id/bill         { rev, bill }                                         null = work it out from the rates
 // POST /api/laundry/bundle/:id/remove       { rev }
 // POST /api/laundry/pay                     { key, ids, amount, method } | { undo: payId }
-// POST /api/laundry/item                    { id?, rev?, name, hi, rate, newPrice?, own, missing, gone } | { id, rev, remove:true } | { id, rev, archive:true|false }   archived = ours, but it doesn't go to the laundry
-// POST /api/laundry/rate                    { id?, rev?, name, hi, price } | { id, remove:true }      price null = not known yet
+// POST /api/laundry/item                    { id?, rev?, name, hi, own, price?, was?, also? } | { id, rev, remove:true } | { id, rev, archive:true|false }   archived = ours, but it doesn't go to the laundry
+//        price: ₹ per piece, null = not known; left out = unchanged. was = the price the phone showed. also = change it for the items that share it too.
+//
+// An item and its rate are one thing on the screen. Behind it, laundry_rates holds the price, and items can point at the
+// same row (all bedsheets), so one change can cover them all. Rows nothing points at any more are simply not shown.
 // POST /api/laundry/partner                 { rev, name, phone }
 
 const DAY = 864e5;
@@ -32,6 +35,7 @@ const int = (v, lo, hi) => (typeof v === 'number' && Number.isInteger(v) && v >=
 const okDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 class Bad extends Error { constructor(msg, status) { super(msg); this.status = status || 400; } }
 const STALE = () => new Bad('किसी और फ़ोन ने अभी बदला — दोबारा देखें · Changed on another phone just now. Check again.', 409);
+const OLD_APP = () => new Bad('ऐप बंद करके फिर खोलें, नया रूप आ गया है · Close the app and open it again: there is a new version.');
 
 const out = (l) => l.sent - l.back - l.lost;
 const rows = async (st) => (await st.all()).results || [];
@@ -100,7 +104,8 @@ async function run(req, env, h, url, who, body) {
       partner(), calendar(env),
     ]);
     const rm = await rateMap(), n = await outNow();
-    const itemView = (i) => ({ id: i.id, rev: i.rev, name: i.name, hi: i.hi, rate: i.rate, own: i.own, missing: i.missing, gone: i.gone, laundry: n.get(i.id) || 0, home: i.own - i.missing - (n.get(i.id) || 0) });
+    const priceNow = (i) => { const r = rm.get(i.rate); return r && r.price != null ? r.price : null; };
+    const itemView = (i) => ({ id: i.id, rev: i.rev, name: i.name, hi: i.hi, rate: i.rate, price: priceNow(i), own: i.own, missing: 0, gone: i.gone, laundry: n.get(i.id) || 0, home: i.own - (n.get(i.id) || 0) });      // missing: for pages from before 23 Dec
     const stays = (cal.bookings || []).filter((b) => isStay(b) && b.start <= today && b.end >= istDate(now() - 14 * DAY))
       .map((b) => ({ uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end })).sort((a, b) => (a.end < b.end ? 1 : -1));
     return json(req, 200, {
@@ -122,7 +127,7 @@ async function run(req, env, h, url, who, body) {
       if (qty === null) throw new Bad('Bad request.');
       if (!i || lines.some((l) => l.id === i.id)) throw new Bad('यह सामान सूची में नहीं है · That item is not in the list any more.', 409);
       if (!qty) continue;
-      const home = i.own - i.missing - (n.get(i.id) || 0);
+      const home = i.own - (n.get(i.id) || 0);
       if (qty > home) throw new Bad((i.hi || i.name) + ': घर पर सिर्फ़ ' + Math.max(0, home) + ' · only ' + Math.max(0, home) + ' of ' + i.name + ' at home', 409);
       const was = (old || []).find((l) => l.id === i.id), r = rm.get(i.rate);
       lines.push({ id: i.id, name: i.name, hi: i.hi, rate: i.rate, price: was && was.price != null ? was.price : r ? r.price : null, sent: qty, back: 0, lost: 0 });
@@ -211,9 +216,9 @@ async function run(req, env, h, url, who, body) {
         // Those pieces may have gone out again since; then they can't also be in this bundle.
         const n = await outNow(), items = new Map((await rows(DB.prepare('SELECT * FROM laundry_items'))).map((i) => [i.id, i])), found = [];
         for (const l of lines.filter((y) => y.back || y.lost)) {
-          const i = items.get(l.id), d = i ? Math.min(l.lost, i.missing) : 0;
-          if (!i || i.removed || i.own - (i.missing - d) - (n.get(l.id) || 0) - l.back - l.lost < 0) throw new Bad((l.hi || l.name) + ' की गिनती बाद में बदल गई है, इसलिए यह नहीं हो सकता · ' + l.name + ' has gone out again or its count changed since, so this can\'t be undone.', 409);
-          if (d) found.push(DB.prepare('UPDATE laundry_items SET missing = missing - ?, rev = rev + 1 WHERE id = ?').bind(d, l.id));
+          const i = items.get(l.id), d = i ? Math.min(l.lost, i.gone) : 0;      // lost ones come back onto our count
+          if (!i || i.removed || i.own + d - (n.get(l.id) || 0) - l.back - l.lost < 0) throw new Bad((l.hi || l.name) + ' की गिनती बाद में बदल गई है, इसलिए यह नहीं हो सकता · ' + l.name + ' has gone out again or its count changed since, so this can\'t be undone.', 409);
+          if (d) found.push(DB.prepare('UPDATE laundry_items SET own = own + ?, gone = gone - ?, rev = rev + 1 WHERE id = ?').bind(d, d, l.id));
           if (i.archived) found.push(DB.prepare('UPDATE laundry_items SET archived = 0, rev = rev + 1 WHERE id = ?').bind(l.id));      // out again, so back in the list
           l.back = 0; l.lost = 0;
         }
@@ -224,8 +229,8 @@ async function run(req, env, h, url, who, body) {
         if (body.rev !== b.rev) throw STALE();
         if (!left.length) throw new Bad('सब वापस आ चुका है · Everything is already back.');
         for (const l of lines) l.lost += out(l);
-        return await change(b, 'lines = ?, open = 0', [JSON.stringify(lines)], 'not found: ' + left.map((l) => l.n + ' × ' + l.name).join(', '),
-          left.map((l) => DB.prepare('UPDATE laundry_items SET missing = missing + ?, rev = rev + 1 WHERE id = ?').bind(l.n, l.id)));
+        return await change(b, 'lines = ?, open = 0', [JSON.stringify(lines)], 'lost: ' + left.map((l) => l.n + ' × ' + l.name).join(', '),
+          left.map((l) => DB.prepare('UPDATE laundry_items SET own = MAX(0, own - ?), gone = gone + ?, rev = rev + 1 WHERE id = ?').bind(l.n, l.n, l.id)));
       }
       if (act === 'bill') {
         const bill = body.bill === null ? null : int(body.bill, 0, 200000);
@@ -287,51 +292,41 @@ async function run(req, env, h, url, who, body) {
         await commit([DB.prepare('UPDATE laundry_items SET archived = ?, rev = rev + 1 WHERE id = ?').bind(body.archive ? 1 : 0, old.id), say((body.archive ? 'archived: ' : 'back in the list: ') + old.name, null, old.id)]);
         return everything();
       }
-      const name = clean(body.name, 60), hi = clean(body.hi, 60) || null, own = int(body.own, 0, 9999), missing = int(body.missing, 0, 9999), gone = int(body.gone, 0, 9999);
+      const name = clean(body.name, 60), hi = clean(body.hi, 60) || null, own = int(body.own, 0, 9999);
+      if (body.missing) throw OLD_APP();
       if (!name) throw new Bad('नाम डालें · Give it a name.');
-      if (own === null || missing === null || gone === null) throw new Bad('गिनती ठीक नहीं · Check the counts.');
-      if (own - missing - atL < 0) throw new Bad(atL + ' लॉन्ड्री में हैं, इसलिए कुल इतना कम नहीं हो सकता · ' + atL + ' are at the laundry, so the total can\'t be that low.', 409);
-      const price = body.newPrice == null ? null : int(body.newPrice, 0, 20000);
-      if (body.newPrice != null && price === null) throw new Bad('रेट ठीक नहीं · That rate doesn\'t look right.');
-      const rate = body.rate == null ? null : int(body.rate, 1, 1e9), list = [];
-      if (price === null && body.rate != null && !(await DB.prepare('SELECT id FROM laundry_rates WHERE id = ? AND removed = 0').bind(rate).first())) throw new Bad('वह रेट नहीं मिला · That rate is not in the list any more.');
-      // A price typed with the item fills in its own empty rate, or makes a new rate of the same name
-      const empty = price !== null && old && old.rate ? await DB.prepare('SELECT * FROM laundry_rates WHERE id = ? AND removed = 0 AND price IS NULL').bind(old.rate).first() : null;
-      if (empty) list.push(DB.prepare('UPDATE laundry_rates SET price = ?, rev = rev + 1 WHERE id = ?').bind(price, empty.id), say('rate: ' + empty.name + ' — -> ₹' + price));
-      else if (price !== null) list.push(DB.prepare('INSERT INTO laundry_rates (name, hi, price, ord) SELECT ?, ?, ?, COALESCE(MAX(ord), 0) + 1 FROM laundry_rates').bind(name, hi, price), say('new rate: ' + name + ' ₹' + price));
-      const pick = price !== null && !empty ? '(SELECT MAX(id) + 0 * COALESCE(?, 0) FROM laundry_rates)' : '?';
+      if (own === null) throw new Bad('गिनती ठीक नहीं · Check the counts.');
+      if (own < atL) throw new Bad(atL + ' लॉन्ड्री में हैं, इसलिए कुल इतना कम नहीं हो सकता · ' + atL + ' are at the laundry, so the total can\'t be that low.', 409);
+      if (body.newPrice != null || (body.rate !== undefined && (body.rate || null) !== (old ? old.rate || null : null))) throw OLD_APP();      // a page from before 23 Dec picking or typing a rate
+      // The rate. Alone on its price row: change that row. Sharing it: change it for all (also), or give this item a row of its own.
+      const list = [], cur = old && old.rate ? await DB.prepare('SELECT * FROM laundry_rates WHERE id = ?').bind(old.rate).first() : null, had = cur ? cur.price : null;
+      const price = body.price === undefined ? had : body.price === null ? null : int(body.price, 0, 20000);
+      if (body.price != null && price === null) throw new Bad('रेट ठीक नहीं · That rate doesn\'t look right.');
+      if (old && body.price !== undefined && body.was !== undefined && body.was !== had) throw STALE();      // changed through another item meanwhile
+      let own1 = false;                                      // true = this item gets a new price row
+      if (price !== had) {
+        const others = cur ? await rows(DB.prepare('SELECT name FROM laundry_items WHERE rate = ? AND id <> ? AND removed = 0 ORDER BY ord, id').bind(cur.id, old.id)) : [];
+        own1 = !cur || (others.length > 0 && !body.also);
+        const t = (v) => (v == null ? '—' : '₹' + v);
+        list.push(own1 ? DB.prepare('INSERT INTO laundry_rates (name, hi, price, ord) SELECT ?, ?, ?, COALESCE(MAX(ord), 0) + 1 FROM laundry_rates').bind(name, hi, price)
+          : DB.prepare('UPDATE laundry_rates SET price = ?, rev = rev + 1 WHERE id = ?').bind(price, cur.id));
+        if (old) list.push(say('rate: ' + [name, ...(own1 ? [] : others.map((o) => o.name))].join(', ') + ' ' + t(had) + ' -> ' + t(price), null, old.id));
+      }
+      const pick = own1 ? '(SELECT MAX(id) FROM laundry_rates)' : cur ? String(cur.id) : 'NULL';
       if (old) {
-        list.push(DB.prepare('UPDATE laundry_items SET name = ?, hi = ?, rate = ' + pick + ', own = ?, missing = ?, gone = ?, rev = rev + 1 WHERE id = ?').bind(name, hi, empty ? empty.id : rate, own, missing, gone, old.id));
-        const d = [['own', 'total'], ['missing', 'not found'], ['gone', 'lost or torn']].filter(([k]) => old[k] !== { own, missing, gone }[k]).map(([k, t]) => t + ' ' + old[k] + ' -> ' + { own, missing, gone }[k]);
+        list.push(DB.prepare('UPDATE laundry_items SET name = ?, hi = ?, rate = ' + pick + ', own = ?, gone = MAX(0, gone - ?), rev = rev + 1 WHERE id = ?').bind(name, hi, own, Math.max(0, own - old.own), old.id));
+        // Count raised by hand: lost ones that turned up. They leave `gone`, so undoing the bundle can't add them a second time.
+        const d = old.own !== own ? ['total ' + old.own + ' -> ' + own] : [];
         if (old.name !== name) d.push('name was ' + old.name);
-        if (price === null && old.rate !== rate) d.push('rate changed');
         if (d.length) list.push(say(name + ': ' + d.join(', '), null, old.id));
       } else {
-        list.push(DB.prepare('INSERT INTO laundry_items (name, hi, rate, own, missing, gone, ord) SELECT ?, ?, ' + pick + ', ?, ?, ?, COALESCE(MAX(ord), 0) + 1 FROM laundry_items').bind(name, hi, rate, own, missing, gone), say('new item: ' + name + ', ' + own));
+        list.push(DB.prepare('INSERT INTO laundry_items (name, hi, rate, own, ord) SELECT ?, ?, ' + pick + ', ?, COALESCE(MAX(ord), 0) + 1 FROM laundry_items').bind(name, hi, own), say('new item: ' + name + ', ' + own + (price == null ? '' : ', ₹' + price)));
       }
       await commit(list);
       return everything();
     }
 
-    if (path === '/rate') {
-      const old = body.id ? await DB.prepare('SELECT * FROM laundry_rates WHERE id = ? AND removed = 0').bind(body.id).first() : null;
-      if (body.id && !old) throw new Bad('यह रेट नहीं मिला · That rate is not there any more.', 404);
-      if (old && body.rev !== old.rev) throw STALE();
-      if (body.remove) {
-        if (!old) throw new Bad('Bad request.');
-        const used = await rows(DB.prepare('SELECT name FROM laundry_items WHERE rate = ? AND removed = 0').bind(old.id));
-        if (used.length) throw new Bad('यह रेट इस्तेमाल में है · Still used by: ' + used.map((x) => x.name).join(', '), 409);
-        await commit([DB.prepare('UPDATE laundry_rates SET removed = 1 WHERE id = ?').bind(old.id), say('rate removed: ' + old.name)]);
-        return everything();
-      }
-      const name = clean(body.name, 60), hi = clean(body.hi, 60) || null, price = body.price === null ? null : int(body.price, 0, 20000);
-      if (!name) throw new Bad('नाम डालें · Give it a name.');
-      if (body.price !== null && price === null) throw new Bad('रेट ठीक नहीं · That rate doesn\'t look right.');
-      if (old) await commit([DB.prepare('UPDATE laundry_rates SET name = ?, hi = ?, price = ?, rev = rev + 1 WHERE id = ?').bind(name, hi, price, old.id),
-        say('rate: ' + name + ' ' + (old.price == null ? '—' : '₹' + old.price) + ' -> ' + (price == null ? '—' : '₹' + price))]);
-      else await commit([DB.prepare('INSERT INTO laundry_rates (name, hi, price, ord) SELECT ?, ?, ?, COALESCE(MAX(ord), 0) + 1 FROM laundry_rates').bind(name, hi, price), say('new rate: ' + name + ' ' + (price == null ? '—' : '₹' + price))]);
-      return everything();
-    }
+    if (path === '/rate') throw OLD_APP();      // the separate rate list, gone since 23 Dec 2026
 
     if (path === '/partner') {
       const old = await partner();

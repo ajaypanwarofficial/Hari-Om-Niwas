@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#5C3A28">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,7 +18,7 @@
     --paper: #F3EDE0; --ink: #3B2E22; --terra: #B85C38; --olive: #6B6B44; --sand: #D9C9AC; --teak: #5C3A28; --faint: #8B7D68;
     --card: #FBF7EE; --tint: #EFE6D4; --red: #B3261E; --green: #3F6B3A;
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; }      /* scroll only: no zoom on a double tap or a pinch, like an app */
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.45 -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   button, input, select, textarea { font: inherit; color: inherit; }
@@ -192,6 +192,7 @@
   .swipe.drag .sacts { visibility: visible; transition: none; } .swipe.on .sacts { visibility: visible; transition: transform .18s ease-out; }
   .sacts button { width: 80px; border: 0; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; padding: 4px; } .sarch { background: var(--teak); } .srm { background: var(--red); }
   @media (prefers-reduced-motion: reduce) { .sacts { transition: none !important; } }
+  .lkin { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: 16px; line-height: 1.35; } .lkin[hidden] { display: none; } .lkin input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--teak); }
   .lfix { margin-top: 14px; border-top: 1px dashed var(--sand); padding-top: 12px; } .lfix summary { color: var(--faint); font-size: 16px; padding: 4px 0; }
   #ln-panel input[type=date] { -webkit-appearance: none; appearance: none; min-height: 50px; }
 
@@ -243,8 +244,8 @@
     <section id="tab-me" hidden></section>
   </main>
   <nav>
-    <button data-tab="kitchen" aria-current="true"><span class="ic">🍲</span><span id="t-kitchen">रसोई</span><span id="badge"></span></button>
     <button data-tab="cal"><span class="ic">📅</span><span id="t-cal">कैलेंडर</span><span id="cal-badge"></span></button>
+    <button data-tab="kitchen" aria-current="true"><span class="ic">🍲</span><span id="t-kitchen">रसोई</span><span id="badge"></span></button>
     <button data-tab="laundry"><span class="ic">🧺</span><span id="t-laundry">धुलाई</span></button>
     <button data-tab="me"><span class="ic">⚙️</span><span id="t-me">सेटिंग</span></button>
   </nav>
@@ -258,7 +259,7 @@
 
 <script src="/kitchen/qr.js"></script>
 <script src="/kitchen/cal.js?v=1"></script>
-<script src="/kitchen/laundry.js?v=3"></script>
+<script src="/kitchen/laundry.js?v=4"></script>
 <script>
 (function () {
   'use strict';
@@ -268,6 +269,7 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var rs = function (n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); };
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del: function (k) { try { localStorage.removeItem(k); } catch (e) {} } };
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });      // iPhone: no pinch zoom
   var token = store.get('hon-kitchen-token'), me = store.get('hon-kitchen-who');
   // Language, per phone: Hindi (with small English) by default; English only if this phone chose it in Settings.
   var EN = store.get('hon-kitchen-lang') === 'en';
