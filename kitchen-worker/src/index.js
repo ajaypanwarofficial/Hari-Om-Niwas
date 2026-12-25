@@ -234,11 +234,16 @@ async function pushAll(env, message, exceptEndpoint, onlyWho, trace) {
   const keys = await vapidKeys(env.DB);
   let sent = 0;
   const res = [];
-  await Promise.all(subs.filter((s) => s.endpoint !== exceptEndpoint && (!onlyWho || onlyWho(s.who))).map(async (s) => {
+  // r lets a phone tell us when it really showed the alert (POST /api/got). Noted alongside, never before: the alert must not wait for it.
+  const to = subs.filter((s) => s.endpoint !== exceptEndpoint && (!onlyWho || onlyWho(s.who)))
+    .map((s) => ({ ...s, r: [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('') }));
+  const noted = to.length ? env.DB.batch(to.map((s) => env.DB.prepare('INSERT INTO rings (id, who, kind, sent) VALUES (?, ?, ?, ?)').bind(s.r, s.who, message.tag || '', now()))).catch(() => {}) : null;
+  await Promise.all(to.map(async (s) => {
     try {
       // phones set to English get the message's English text, when it has one
       const { en, ...base } = message;   // never send both languages: keeps the payload small
-      const msg = s.lang === 'en' && en ? { ...base, ...en } : base;
+      const msg = s.lang === 'en' && en ? { ...base, ...en } : { ...base };
+      msg.r = s.r;
       const st = await sendPush(keys, s, msg, 'mailto:stay@hariomniwas.in');
       res.push(s.who + (s.endpoint.includes('apple') ? '/iphone' : '/android') + ' ' + st);
       // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
@@ -246,6 +251,7 @@ async function pushAll(env, message, exceptEndpoint, onlyWho, trace) {
       else if (st < 300) { sent++; await env.DB.prepare('UPDATE subs SET last_ok = ? WHERE endpoint = ?').bind(now(), s.endpoint).run(); }
     } catch (e) { res.push(s.who + ' error: ' + String(e && e.message || e).slice(0, 60)); /* one bad phone must not stop the others */ }
   }));
+  await noted;
   if (trace) await log(env, trace.id, 'system', 'push ' + trace.kind + ': ' + (res.join(', ') || 'no phone matched')).catch(() => {});
   return sent;
 }
@@ -329,9 +335,24 @@ async function staffRoute(req, env, ctx, url, who) {
   if (p === '/api/subscribe' && m === 'POST') {
     const s = body.subscription || {};
     if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json(req, 400, { error: 'Bad subscription.' });
-    await env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, who, created, last_ok, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(s.endpoint, s.keys.p256dh, s.keys.auth, who, now(), now(), body.lang === 'en' ? 'en' : 'hi').run();
+    // One phone per person: the newest sign-up wins, so re-installing the app can't leave a second copy ringing.
+    const older = (await env.DB.prepare('SELECT * FROM subs WHERE who = ? AND endpoint != ?').bind(who, s.endpoint).all()).results || [];
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, who, created, last_ok, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(s.endpoint, s.keys.p256dh, s.keys.auth, who, now(), now(), body.lang === 'en' ? 'en' : 'hi'),
+      env.DB.prepare('DELETE FROM subs WHERE who = ? AND endpoint != ?').bind(who, s.endpoint),
+    ]);
+    // Tell the replaced phone, so nobody is left waiting for alerts that now ring somewhere else.
+    if (older.length) ctx.waitUntil(vapidKeys(env.DB).then((keys) => Promise.all(older.map((o) => sendPush(keys, o, {
+      ...(o.lang === 'en' ? { title: '🔕 Alerts moved to another phone', body: 'Orders for ' + WHO[who] + ' now ring on the phone signed in last. To get them here, open the app and turn on alerts.' }
+        : { title: '🔕 अलर्ट अब दूसरे फ़ोन पर', body: WHO_HI[who] + ' के ऑर्डर अब दूसरे फ़ोन पर बजेंगे। यहाँ चाहिए तो ऐप खोलकर अलर्ट चालू करें।' }),
+      tag: 'moved', url: '/kitchen/', loud: true }, 'mailto:stay@hariomniwas.in').catch(() => {})))).catch(() => {}));
     return json(req, 200, { ok: true });
+  }
+  // Is this phone still the one that rings for this person?
+  if (p === '/api/alerts-on' && m === 'POST') {
+    const on = await env.DB.prepare('SELECT 1 FROM subs WHERE endpoint = ? AND who = ?').bind(String(body.endpoint || ''), who).first();
+    return json(req, 200, { on: !!on });
   }
   // This phone's language for its alerts (each phone chooses for itself; not a captain thing)
   if (p === '/api/lang' && m === 'POST') {
@@ -343,11 +364,14 @@ async function staffRoute(req, env, ctx, url, who) {
     return json(req, 200, { ok: true });
   }
   if (p === '/api/test-push' && m === 'POST') {
-    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', en: { title: '🔔 Test alert', body: WHO[who] + ' sent a test. Alerts are working.' }, tag: 'test', url: '/kitchen/', loud: true }, null, null, { id: null, kind: 'test from ' + who });
+    const to = WHO[body.who] ? body.who : who;   // one person's phone, never everyone's
+    const n = await pushAll(env, { title: '🔔 टेस्ट — Test alert', body: WHO_HI[who] + ' ने टेस्ट भेजा। अलर्ट काम कर रहा है।', en: { title: '🔔 Test alert', body: WHO[who] + ' sent a test. Alerts are working.' }, tag: 'test', url: '/kitchen/', loud: true }, null, (w) => w === to, { id: null, kind: 'test from ' + who });
     return json(req, 200, { sent: n });
   }
   if (p === '/api/subs' && m === 'GET') {
-    const r = (await env.DB.prepare('SELECT who, created, last_ok FROM subs').all()).results;
+    const r = (await env.DB.prepare('SELECT who, created, last_ok FROM subs ORDER BY who').all()).results;
+    const last = await env.DB.prepare('SELECT who, MAX(sent) AS sent, got FROM rings GROUP BY who').all().catch(() => ({ results: [] }));
+    r.forEach((s) => { const g = last.results.find((x) => x.who === s.who); s.last = g ? { sent: g.sent, got: g.got } : null; });
     return json(req, 200, { subs: r });
   }
 
@@ -521,6 +545,13 @@ async function handle(req, env, ctx) {
   if (p === '/api/order' && m === 'POST') return guestOrder(req, env, ctx);
   const g = p.match(/^\/api\/order\/(\d+)$/);
   if (g && m === 'GET') return guestStatus(req, env, +g[1], url);
+  // A phone reporting that it showed an alert. No sign-in: the random id came inside that phone's own encrypted alert.
+  if (p === '/api/got' && m === 'POST') {
+    const b = await req.json().catch(() => null);
+    const r = String((b && b.r) || '');
+    if (/^[0-9a-f]{24}$/.test(r)) await env.DB.prepare('UPDATE rings SET got = ? WHERE id = ? AND got IS NULL').bind(now(), r).run();
+    return json(req, 200, { ok: true });
+  }
   if (p === '/api/login' && m === 'POST') {
     const b = await req.json().catch(() => ({}));
     if (!env.KITCHEN_PIN) return json(req, 503, { error: 'PIN is not set up yet.' });
@@ -568,6 +599,7 @@ async function tick(env) {
     await env.DB.prepare('UPDATE orders SET reminded = 1 WHERE id = ?').bind(o.id).run();
     if (o.serve_at > t - 15 * MIN) await pushAll(env, orderPush(o, 'remind'), null, null, { id: o.id, kind: 'remind' });
   }
+  if (Math.floor(t / MIN) % 60 === 0) await env.DB.prepare('DELETE FROM rings WHERE sent < ?').bind(t - 30 * 24 * HOUR).run().catch(() => {});
 }
 
 export default {

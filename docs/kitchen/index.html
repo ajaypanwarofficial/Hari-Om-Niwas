@@ -259,7 +259,7 @@
 
 <script src="/kitchen/qr.js"></script>
 <script src="/kitchen/cal.js?v=1"></script>
-<script src="/kitchen/laundry.js?v=4"></script>
+<script src="/kitchen/laundry.js?v=5"></script>
 <script>
 (function () {
   'use strict';
@@ -386,15 +386,23 @@
   function alertState() {
     if (!pushSupported()) return Promise.resolve(isIOS && !standalone ? 'install' : 'unsupported');
     if (Notification.permission === 'denied') return Promise.resolve('denied');
-    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) { return s ? 'on' : 'off'; });
+    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) {
+      if (!s) return 'off';
+      // Signed up here, but the server rings only the newest phone per person: ask if that is still this one.
+      // No answer in 1.5 s = believe the phone; a late "off" still turns the chip red.
+      var late = false, slow = new Promise(function (r) { setTimeout(function () { late = true; r('on'); }, 1500); });
+      return Promise.race([slow, api('/api/alerts-on', { method: 'POST', body: { endpoint: s.endpoint } }).then(function (j) {
+        if (j.on === false && late) setTimeout(function () { showChip('off'); }, 0);
+        return j.on === false ? 'off' : 'on';
+      }, function () { return 'on'; })]);
+    });
   }
-  function paintChip() {
-    alertState().then(function (st) {
+  function paintChip() { alertState().then(showChip); }
+  function showChip(st) {
       var c = $('#alerts-chip');
       c.classList.toggle('off', st !== 'on');
       c.textContent = st === 'on' ? L('🔔 अलर्ट चालू', '🔔 Alerts on') : st === 'denied' ? L('🔕 अलर्ट बंद (सेटिंग)', '🔕 Blocked (settings)') : st === 'install' ? L('🔕 पहले ऐप जोड़ें', '🔕 Install first') : st === 'unsupported' ? L('🔕 अलर्ट नहीं चलेगा', '🔕 No alerts here') : L('🔕 अलर्ट चालू करें', '🔕 Turn on alerts');
       c.dataset.state = st;
-    });
   }
   function turnOnAlerts() {
     if (!pushSupported()) { tab('me'); return say(isIOS ? L('पहले Add to Home Screen करें', 'Add to Home Screen first') : L('यह ब्राउज़र अलर्ट नहीं देता', 'This browser can\'t show alerts')); }
@@ -404,10 +412,10 @@
     }).then(function (a) {
       var reg = a[0], key = a[1].key;
       return reg.pushManager.getSubscription().then(function (old) {
-        if (old && store.get('hon-kitchen-vapid') === key) return old;
+        // Always a fresh sign-up: reusing the old one could bring back one Apple or Google has already dropped.
         return (old ? old.unsubscribe() : Promise.resolve()).then(function () {
           return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
-        }).then(function (sub) { store.set('hon-kitchen-vapid', key); return sub; });
+        });
       });
     }).then(function (sub) {
       return api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), lang: EN ? 'en' : 'hi' } });
@@ -753,16 +761,24 @@
   });
 
   // ---------- me / settings ----------
-  function paintMe() {
+  // How long the last alert took to show on that phone (the phone reports it itself)
+  function arrived(a) {
+    if (!a) return L('अभी कोई अलर्ट नहीं', 'No alert yet');
+    var d = parts(a.sent), t = d.key === parts(nowMs()).key ? clock(a.sent) : clock(a.sent) + ', ' + d.key.slice(8) + '/' + d.key.slice(5, 7);
+    if (!a.got) return t + L(' · पहुँचने की खबर नहीं', ' · not confirmed yet');
+    var s = Math.max(1, Math.round((a.got - a.sent) / 1000)), m = Math.round(s / 60);
+    return t + (s < 90 ? L(' · ' + s + ' सेकंड में पहुँचा', ' · arrived in ' + s + ' sec') : L(' · ' + m + ' मिनट देर से', ' · ' + m + ' min late'));
+  }
+  function paintMe(gently) {   // gently: not while the UPI ID is being typed
     var timeout = new Promise(function (r) { setTimeout(function () { r('unsupported'); }, 2500); });
     Promise.race([alertState().catch(function () { return 'unsupported'; }), timeout]).then(function (st) {
+      if (gently && document.activeElement && document.activeElement === $('#me-upi')) return;
       var how = st === 'install' ? (isIOS ? L('iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।', 'iPhone: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, then open it from there.') : 'Chrome ⋮ → <b>Install app</b>.')
         : st === 'denied' ? L('फ़ोन की Settings → Notifications → Hari Om Niwas → Allow. (Blocked in phone settings.)', 'Phone Settings → Notifications → Hari Om Niwas → Allow.')
         : st === 'unsupported' ? L('यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।', 'This browser can\'t show alerts. Use Chrome (Android) or the home-screen app (iPhone).') : '';
       $('#tab-me').innerHTML = '<div class="card">' + (EN ? 'Signed in as <b>' + esc(nm(me)) + '</b>' : '<b>' + esc(nm(me)) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>') +
-        '<div class="row">' + (st === 'on' ? '<button class="btn" id="me-test">' + B('टेस्ट अलर्ट भेजें', 'Send a test alert to all phones') + '</button>'
-          : st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
-        (how ? '<div class="tip">' + how + '</div>' : '') + '<div class="meta" id="me-subs"></div></div>' +
+        '<div class="row">' + (st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
+        (how ? '<div class="tip">' + how + '</div>' : '') + '</div><div class="card"><b>🔔 ' + L('किसके फ़ोन पर अलर्ट', 'Phones that ring') + '</b><div id="me-subs"></div></div>' +
         '<div class="card"><b>📲 ' + L('पेमेंट QR', 'Payment QR') + '</b> <span class="en">' + L('किसी भी चीज़ के लिए — कमरा, खाना', 'for anything: room, food') + '</span>' +
         '<div class="row"><button class="btn ok" id="me-qr">' + B('QR दिखाएं', 'Show QR') + '</button></div>' +
         '<label class="f" for="me-upi">UPI ID</label><div class="two"><input class="inp" id="me-upi" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@bank" value="' + esc(state.upi || '') + '">' +
@@ -772,14 +788,22 @@
         '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
         '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
       api('/api/subs').then(function (j) {
-        var by = {}; j.subs.forEach(function (s) { by[s.who] = (by[s.who] || 0) + 1; });
-        $('#me-subs').textContent = L('अलर्ट वाले फ़ोन: ', 'Phones with alerts: ') + (Object.keys(by).map(function (w) { return nm(w) + (by[w] > 1 ? ' ×' + by[w] : ''); }).join(', ') || L('कोई नहीं', 'none'));
+        $('#me-subs').innerHTML = j.subs.map(function (s) {
+          return '<div class="crow"><div style="flex:1"><b>' + esc(nm(s.who)) + '</b><br><span class="dates">' + arrived(s.last) + '</span></div><button class="btn ghost small lpay" data-ring="' + esc(s.who) + '">' + L('टेस्ट', 'Test') + '</button></div>';
+        }).join('') || L('कोई नहीं', 'none');
       }).catch(function () {});
     });
   }
   $('#tab-me').addEventListener('click', function (e) {
     if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
-    if (e.target.closest('#me-test')) return api('/api/test-push', { method: 'POST' }).then(function (j) { say(L('भेजा — sent to ', 'Sent to ') + j.sent + ' phone(s)'); }).catch(fail);
+    var rb = e.target.closest('[data-ring]');
+    if (rb) {
+      rb.disabled = true;
+      return api('/api/test-push', { method: 'POST', body: { who: rb.getAttribute('data-ring') } }).then(function (j) {
+        say(j.sent ? L('भेजा: ', 'Sent to ') + nm(rb.getAttribute('data-ring')) : L('नहीं गया — उस फ़ोन पर अलर्ट फिर चालू करें', 'Not sent. Turn alerts on again on that phone'));
+        setTimeout(function () { if (state.tab === 'me') paintMe(true); }, 6000);
+      }).catch(function (x) { rb.disabled = false; fail(x); });
+    }
     if (e.target.closest('#me-qr')) return showQr(0, '', '');
     if (e.target.closest('#me-upi-save')) {
       var v = $('#me-upi').value.trim();

@@ -22,6 +22,9 @@ CREATE INDEX IF NOT EXISTS orders_stay ON orders (stay_uid);
 CREATE INDEX IF NOT EXISTS orders_created ON orders (created);
 CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, at INTEGER, who TEXT, what TEXT);
 CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, p256dh TEXT, auth TEXT, who TEXT, created INTEGER, last_ok INTEGER, lang TEXT);
+-- 24 Dec 2026: one row per alert per phone. sent = we handed it to Apple/Google, got = the phone showed it. Kept 30 days.
+CREATE TABLE IF NOT EXISTS rings (id TEXT PRIMARY KEY, who TEXT, kind TEXT, sent INTEGER, got INTEGER);
+CREATE INDEX IF NOT EXISTS rings_who ON rings (who, sent);
 CREATE TABLE IF NOT EXISTS paid (stay_uid TEXT PRIMARY KEY, amount INTEGER, method TEXT, who TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 -- 8 Dec: who has tapped Got it, {who: ms}

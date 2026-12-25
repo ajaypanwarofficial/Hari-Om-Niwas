@@ -164,21 +164,8 @@ window.HonLaundry = function (x) {
   function accHtml() {
     var ym = data.today.slice(0, 7), p = new Date(ym + '-01T00:00:00Z'); p.setUTCMonth(p.getUTCMonth() - 1);
     var last = p.toISOString().slice(0, 7), sum = function (m) { return data.pays.filter(function (q) { return istKey(q.at).slice(0, 7) === m; }).reduce(function (n, q) { return n + q.amount; }, 0); };
-    var word = { sent: 'भेजा', back: 'वापस', changed: 'बदला', deleted: 'हटाया', 'not found': 'नहीं मिला', lost: 'खो गया', bill: 'बिल', 'new item': 'नया सामान', 'item removed': 'सामान हटाया', archived: 'धुलाई में नहीं जाता', 'back in the list': 'सूची में वापस', rate: 'रेट', 'new rate': 'नया रेट', 'rate removed': 'रेट हटाया', 'payment undone': 'भुगतान हटाया', undo: 'गलती सुधारी' };
-    var more = [['still out: ', 'बाकी: '], ['worked out from the rates', 'रेट से'], ['from rates', 'रेट से'], ['all at the laundry again', 'सब फिर लॉन्ड्री में'], ['; bill ₹', '; बिल ₹'], ['; bills came to ', '; बिल थे '], ['laundry is now ', 'लॉन्ड्री: '], ['not found ', 'नहीं मिल रहे '], ['lost or torn ', 'फटे/खोए '], ['total ', 'कुल '], ['name was ', 'पहले नाम: '], ['rate changed', 'रेट बदला'], ['nothing', 'कुछ नहीं'], [') for #', '): #'], ['(cash)', '(नकद)'], ['(upi)', '(UPI)']];
-    var named = data.items.concat(data.archived || [], data.rates).filter(function (i) { return i.hi; }).sort(function (a, b) { return b.name.length - a.name.length; });
-    var logTxt = function (w) {
-      if (x.en()) return w;
-      var k = w.split(':')[0]; w = word[k] && k !== w ? word[k] + w.slice(k.length) : w.replace(/^paid /, 'चुकाया ');
-      more.forEach(function (m) { w = w.split(m[0]).join(m[1]); });
-      named.forEach(function (i) { w = w.split(i.name).join(i.hi); });
-      return w;
-    };
     return '<h2>' + L('चुकाया', 'Paid') + '</h2><div class="card"><div class="two" style="text-align:center"><div><div class="lsum">' + rs(sum(ym)) + '</div><span class="dates">' + L('इस महीने', 'This month') + '</span></div><div><div class="lsum">' + rs(sum(last)) + '</div><span class="dates">' + L('पिछले महीने', 'Last month') + '</span></div></div></div>' +
-      '<h2>' + L('सारी धुलाई', 'All laundry') + '</h2><div class="card">' + (data.bundles.length ? data.bundles.map(doneRow).join('') : '<span class="meta">' + L('अभी कुछ नहीं', 'Nothing yet') + '</span>') + '</div>' +
-      '<details class="card"><summary><b>' + L('किसने क्या किया', 'Who did what') + '</b> ▾</summary><table class="bill">' + data.log.map(function (g) {
-        return '<tr><td><span class="t">' + dm(istKey(g.at)) + ', ' + x.clock(g.at) + ' · ' + esc(x.nm(g.who)) + '</span><br>' + (g.bundle ? '#' + g.bundle + ' ' : '') + esc(logTxt(g.what)) + '</td><td></td></tr>';
-      }).join('') + '</table></details>';
+      '<h2>' + L('सारी धुलाई', 'All laundry') + '</h2><div class="card">' + (data.bundles.length ? data.bundles.map(doneRow).join('') : '<span class="meta">' + L('अभी कुछ नहीं', 'Nothing yet') + '</span>') + '</div>';
   }
 
   // ---------- sheets ----------

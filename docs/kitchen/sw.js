@@ -1,5 +1,7 @@
 // Hari Om Niwas app — service worker: shows order alerts. It caches nothing,
 // so the app is always the latest version on the website.
+const API = /^(localhost|127\.0\.0\.1)$/.test(self.location.hostname) ? 'http://localhost:8787' : 'https://hon-kitchen.panwarajay149.workers.dev';
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -20,6 +22,8 @@ self.addEventListener('push', (e) => {
     });
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     list.forEach((c) => c.postMessage({ type: 'refresh' }));
+    // Last, once it is on the screen: tell the server when it arrived, so a slow phone can be seen in Settings.
+    if (m.r) await fetch(API + '/api/got', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ r: m.r }) }).catch(() => {});
   })());
 });
 
