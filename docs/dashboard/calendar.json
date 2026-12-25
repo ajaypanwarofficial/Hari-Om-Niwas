@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T11:15:33.400Z",
+  "generatedAt": "2026-12-25T04:15:31.578Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -7,7 +7,7 @@
       "name": "Airbnb",
       "key": "airbnb",
       "ok": true,
-      "count": 8,
+      "count": 7,
       "ignoredBlocks": 1
     },
     {
@@ -20,8 +20,9 @@
     {
       "name": "MMT / Goibibo",
       "key": "ingo",
-      "ok": true,
-      "count": 1
+      "ok": false,
+      "error": "HTTP 502",
+      "carriedForward": 2
     },
     {
       "name": "Agoda",
