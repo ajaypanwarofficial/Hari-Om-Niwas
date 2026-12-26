@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="Hari Om Niwas">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Hari Om Niwas</title>
+<link rel="preconnect" href="https://hon-kitchen.panwarajay149.workers.dev" crossorigin>
 <link rel="manifest" href="/kitchen/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="/kitchen/apple-touch-icon.png?v=3">
 <link rel="icon" href="/kitchen/icon-192.png?v=3">
@@ -257,9 +258,9 @@
 <div class="qr" id="qr" hidden role="dialog" aria-modal="true" aria-label="Payment QR"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/kitchen/qr.js"></script>
-<script src="/kitchen/cal.js?v=1"></script>
-<script src="/kitchen/laundry.js?v=5"></script>
+<script src="/kitchen/qr.js?v=1"></script>
+<script src="/kitchen/cal.js?v=2"></script>
+<script src="/kitchen/laundry.js?v=6"></script>
 <script>
 (function () {
   'use strict';
@@ -284,7 +285,8 @@
     $('#t-me').textContent = L('सेटिंग', 'Settings');
     paintTitle();
   }
-  var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', kTab: 'orders', skew: 0, captain: null, upi: null };
+  var state = { orders: [], off: [], stays: [], menu: [], tab: 'orders', kTab: 'orders', skew: 0, captain: null, upi: null, old: '' };
+  // old: '' = the orders on screen are fresh; 'wait' = last time's list, fresh one on its way; 'net' = no answer from the server
   // Kitchen captain: only the captain has buttons; everyone else watches. Anyone can take over.
   function isCap() { return state.captain === me; }
 
@@ -372,7 +374,7 @@
       fetch(API + '/api/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(function () {});
       sub.unsubscribe();
     }).catch(function () {});
-    closeQr(); if (cal) cal.signOut(); if (laundry) laundry.signOut(); token = null; store.del('hon-kitchen-token'); clearInterval(poll); clearInterval(tickT); showLogin();
+    closeQr(); if (cal) cal.signOut(); if (laundry) laundry.signOut(); token = null; store.del('hon-kitchen-token'); store.del(SAVED); state.orders = []; state.stays = []; state.captain = null; state.old = ''; clearInterval(poll); clearInterval(tickT); showLogin();
   }
 
   // ---------- alerts (push) ----------
@@ -447,8 +449,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('nav [data-tab]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-tab') === sec ? 'true' : 'false'); });
     Array.prototype.forEach.call(document.querySelectorAll('#ksub [data-tab]'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
     paintTitle();
-    if (name === 'stays') loadStays();
-    if (name === 'menu') loadMenu();
+    if (name === 'stays') { if (state.stays.length) paintStays(); loadStays(); }
+    if (name === 'menu') { if (state.menu.length) paintMenu(); loadMenu(); }
     if (cal) { if (name === 'cal') cal.enter(); else cal.leave(); }
     if (laundry) { if (name === 'laundry') laundry.enter(); else laundry.leave(); }
     if (name === 'me') {
@@ -539,6 +541,11 @@
       '<div class="meta">' + meta + '</div>' +
       (isCap() ? '<div class="row">' + btns + (o.status !== 'cancelled' ? '<button class="btn ghost" data-act="edit" data-id="' + o.id + '">' + B('बदलें', 'Edit') + '</button>' : '') + '</div>' : '') + '</div>';
   }
+  function oldBanner() {
+    if (!state.old) return '';
+    return state.old === 'wait' ? '<div class="meta" style="margin:0 4px 10px">⟳ ' + L('नया देख रहे हैं…', 'Updating…') + '</div>'
+      : '<div class="warn" style="margin:0 0 12px">' + L('नेटवर्क नहीं — यह पुरानी लिस्ट है', 'No network. This is an old list') + (state.oldAt ? ' (' + dayWord(state.oldAt) + ' ' + clock(state.oldAt) + ')' : '') + '</div>';
+  }
   function capBanner() {
     if (!state.captain) return '';
     if (isCap()) return '<div class="cap me">' + B('👑 आप कप्तान हैं — ऑर्डर आपके फ़ोन पर बजेंगे', EN ? '👑 You are the kitchen captain — orders ring on your phone' : 'You are the kitchen captain') + '</div>';
@@ -560,24 +567,52 @@
     var news = list.filter(mustAck).sort(function (a, b) { return a.created - b.created; });
     var todo = list.filter(function (o) { return o.status === 'ack' && !mustAck(o); }).sort(function (a, b) { return a.serveAt - b.serveAt; });
     var done = list.filter(function (o) { return o.status === 'served' || o.status === 'cancelled'; }).sort(function (a, b) { return (b.servedAt || b.created) - (a.servedAt || a.created); });
-    var h = capBanner();
+    var h = oldBanner() + capBanner();
     if (news.length) h += '<h2>' + L('🔔 नया — NEW', '🔔 NEW') + '</h2>' + news.map(orderCard).join('');
     if (todo.length) h += '<h2>' + L('🍳 बनाना है — TO MAKE', '🍳 TO MAKE') + '</h2>' + todo.map(orderCard).join('');
-    if (!news.length && !todo.length) h += '<div class="empty">' + (EN ? 'No open orders ☕' : 'अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span>') + '</div>';
+    if (!news.length && !todo.length && !state.old) h += '<div class="empty">' + (EN ? 'No open orders ☕' : 'अभी कोई ऑर्डर नहीं ☕<br><span class="en">No open orders</span>') + '</div>';
     if (done.length) h += '<details><summary><h2>' + L('✓ हो गया (36 घंटे) — DONE · ', '✓ DONE (last 36 h) · ') + done.length + '</h2></summary>' + done.map(orderCard).join('') + '</details>';
     $('#tab-orders').innerHTML = h;
     $('#badge').innerHTML = $('#badge2').innerHTML = news.length ? '<span class="badge">' + news.length + '</span>' : '';
     document.title = (news.length ? '(' + news.length + ') ' : '') + 'Hari Om Niwas';
     if (location.hash && /^#o\d+$/.test(location.hash)) { var el = $(location.hash); if (el) { el.scrollIntoView({ block: 'center' }); history.replaceState(null, '', location.pathname); } }
   }
+  // The last list is kept on this phone, so the app opens with something on the screen at once.
+  var SAVED = 'hon-kitchen-last', oldT;
+  function showSaved() {
+    var o = null;
+    try { o = JSON.parse(store.get(SAVED) || 'null'); } catch (e) {}
+    state.oldAt = 0; state.okAt = 0;
+    if (o && o.who === me && Array.isArray(o.orders) && Date.now() - o.at < 24 * 36e5 && Date.now() >= o.at) {
+      state.orders = o.orders; state.off = o.off || []; state.captain = o.captain; state.skew = o.skew || 0; state.oldAt = o.at;
+    }
+    waiting();
+  }
+  function waiting() {
+    state.old = 'wait'; paintOrders();
+    clearTimeout(oldT); oldT = setTimeout(function () { if (token && state.old === 'wait') { state.old = 'net'; paintOrders(); } }, 8000);
+  }
+  // More than a minute without an answer: what is on the screen can't be trusted any more.
+  function wentOld() { return !!token && !state.old && state.okAt > 0 && Date.now() - state.okAt > 60000; }
+  function noAnswer() { if (wentOld()) state.oldAt = state.okAt; else if (!state.old) return; if (state.old !== 'net') { state.old = 'net'; paintOrders(); } }
+  // Nothing can be changed from an old list: the order may have been edited on another phone since.
+  document.addEventListener('click', function (e) {
+    if (!state.old || !e.target.closest('[data-act],[data-captain],[data-add],[data-paid],[data-unpaid],[data-off]')) return;
+    e.preventDefault(); e.stopPropagation();
+    say(state.old === 'wait' ? L('एक सेकंड… नया देख रहे हैं', 'One second, updating…') : L('नेटवर्क नहीं', 'No network'));
+  }, true);
   function loadOrders() {
+    var asked = token;
     return api('/api/orders').then(function (j) {
-      var was = state.captain;
+      if (token !== asked) return;      // signed out while waiting
+      var was = state.old ? null : state.captain;
+      state.old = ''; state.okAt = Date.now();
+      store.set(SAVED, JSON.stringify({ at: Date.now(), who: me, skew: j.now - Date.now(), orders: j.orders, off: j.off, captain: j.captain }));
       state.skew = j.now - Date.now(); state.orders = j.orders; state.off = j.off; state.captain = j.captain;
       if (was && was !== j.captain && j.captain !== me) say(L('👑 अब ' + nm(j.captain) + ' कप्तान हैं', '👑 ' + nm(j.captain) + ' is now captain'));
       if (!$('#sheet').hidden && !isCap()) closeEditor();
       paintOrders(); if (state.tab === 'menu') paintMenu();
-    }).catch(fail);
+    }).catch(function (e) { if (token) noAnswer(); fail(e); });
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]'); if (!b) return;
@@ -845,19 +880,39 @@
 
   // ---------- start ----------
   var poll, tickT, calAt = 0;
+  // Once the orders are in, quietly fetch the other tabs, so they open without a wait.
+  function warm() {
+    if (!token || state.old) return;
+    api('/api/stays').then(function (j) { if (token) { state.stays = j.stays; if (state.tab === 'stays') paintStays(); } }).catch(function () {});
+    if (cal && state.tab !== 'cal') cal.warm();
+    if (laundry && state.tab !== 'laundry') laundry.warm();
+  }
+  // A newer version of the app has been saved on this phone (sw.js). Switch to it only when nobody is in the middle of something.
+  var fresh = false, touched = false;
+  document.addEventListener('pointerdown', function () { touched = true; }, true);
+  function switchOver() {
+    var a = document.activeElement;
+    if (!fresh || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if ((cal && cal.busy()) || (laundry && laundry.busy())) return;
+    if (!['#sheet', '#cal-sheet', '#ln-sheet', '#qr'].every(function (s) { return $(s).hidden; })) return;
+    // Just after a release the website can answer old and new in turn: switch at most once in 10 minutes.
+    try { if (Date.now() - (+sessionStorage.getItem('hon-switched') || 0) < 6e5) return; sessionStorage.setItem('hon-switched', Date.now()); } catch (e) { return; }
+    location.reload();
+  }
   function start() {
     $('#login').hidden = true; $('#app').hidden = false;
-    paintShell(); paintChip(); loadOrders(); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } if (laundry && state.tab === 'laundry') laundry.enter(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
+    paintShell(); showSaved(); paintChip(); loadOrders().then(warm); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } if (laundry && state.tab === 'laundry') laundry.enter(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
     clearInterval(poll);
     poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } if (laundry && state.tab === 'laundry') laundry.refresh(); } }, 15000);
     clearInterval(tickT);
-    tickT = setInterval(function () { if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
+    tickT = setInterval(function () { if (!document.hidden && wentOld()) noAnswer(); if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && token) { loadOrders(); paintChip(); if (cal && state.tab === 'cal') cal.refresh(); if (laundry && state.tab === 'laundry') laundry.refresh(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) switchOver(); if (!document.hidden && token) { if (wentOld()) { state.oldAt = state.okAt; waiting(); } loadOrders(); paintChip(); if (cal && state.tab === 'cal') cal.refresh(); if (laundry && state.tab === 'laundry') laundry.refresh(); } });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/kitchen/sw.js', { scope: '/kitchen/' }).then(function (r) { swReg = r; r.update(); }).catch(function () {});
     navigator.serviceWorker.addEventListener('message', function (e) {
       if (!e.data) return;
+      if (e.data.type === 'new-version') { fresh = true; if (!touched) switchOver(); return; }
       if (e.data.type === 'open' && e.data.url) { location.hash = e.data.url.split('#')[1] || ''; tab('orders'); }
       if (token) loadOrders();
     });

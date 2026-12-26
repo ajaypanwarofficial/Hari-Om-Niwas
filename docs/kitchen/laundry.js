@@ -436,6 +436,8 @@ window.HonLaundry = function (x) {
   return {
     enter: function () { paint(); load(); if (f) sheet.hidden = false; },
     leave: function () { sheet.hidden = true; },
+    warm: function () { if (!data) load(); },   // fetch ahead, so the tab opens at once
+    busy: function () { return !!f || !!pend || busy; },   // something half done, even if its sheet is out of sight
     // Never pull new numbers in under an open sheet
     refresh: function () { if (!f) load(); },
     repaint: function () { close(); paint(); },

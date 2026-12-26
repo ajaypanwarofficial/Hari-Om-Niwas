@@ -570,6 +570,8 @@ window.HonCalendar = function (x) {
     // Opening the tab brings back a sheet left open (say, by tapping an order alert half way through a booking).
     enter: function () { paint(); load(); loadFormC(); if (mode) sheet.hidden = false; },
     leave: function () { sheet.hidden = true; },
+    warm: function () { if (!data) load(); },   // fetch ahead, so the tab opens at once
+    busy: function () { return !!mode || busy; },   // something half done, even if its sheet is out of sight
     refresh: function () { loadFormC(); return load(); },
     start: function () { loadFormC(true); },   // so the badge shows without opening the tab
     repaint: function () { painted = ''; paint(); },
