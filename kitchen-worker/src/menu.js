@@ -1,5 +1,6 @@
-// Hari Om Niwas kitchen menu: the one list the orders system trusts for names and prices.
-// Keep in step with MENU in docs/stay/index.html (Phase 2 makes the guest page read it from here).
+// Hari Om Niwas kitchen menu: the one list the orders system trusts for names, with each dish's starting price.
+// A price changed in the family app is kept in D1 (kv row 'prices') and wins over the one here.
+// MENU in docs/stay/index.html is only the guest page's fallback when it can't reach us: keep the dish names in step.
 // [English name as the guest page sends it, price, Hindi name for the kitchen screen, hours of notice]
 export const SECTIONS = [
   ['Chai & coffee', [

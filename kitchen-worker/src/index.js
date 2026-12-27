@@ -7,7 +7,8 @@
 //
 // Guest routes (no login; the order must carry the room-tag key the /stay page already has):
 //   GET  /api/menu                    menu with today's "not available" marks
-//   POST /api/order                   { items:[{name, qty}], when, time, note, room, k }
+//   POST /api/order                   { items:[{name, qty, price}], when, time, note, room, k }
+//                                     price = what the guest's page showed (old pages send none); 409 + today's prices if it changed
 //   GET  /api/order/:id?t=token       the guest's own order status
 // Family routes (Authorization: Bearer <token from /api/login>):
 //   POST /api/login                   { pin, who } -> { token }
@@ -21,6 +22,7 @@
 //   GET  /api/stays                   stays with their orders, totals and paid status
 //   POST /api/stays/paid              { stayUid, method, amount } / { stayUid, undo:true }
 //   POST /api/menu/off                { name, off }
+//   POST /api/menu/price              { name, price, from }   from = the price that phone showed; 409 if it changed meanwhile
 //   GET  /api/settings                { upi }   shared app settings (anyone signed in)
 //   POST /api/settings                { upi }   '' removes it
 //   /api/laundry...                   linen, bundles, bills: see laundry.js (anyone signed in)
@@ -169,26 +171,41 @@ async function offList(env) {
   const row = await env.DB.prepare("SELECT v FROM kv WHERE k = 'off'").first();
   return row ? JSON.parse(row.v) : [];
 }
+// Prices changed in the family app: { dish name: rupees }. Everything else keeps its price from menu.js.
+async function priceList(env) {
+  const row = await env.DB.prepare("SELECT v FROM kv WHERE k = 'prices'").first();
+  return row ? JSON.parse(row.v) : {};
+}
+const PRICE_MIN = 1, PRICE_MAX = 5000;
+const goodPrice = (n) => Number.isInteger(n) && n >= PRICE_MIN && n <= PRICE_MAX;
+const priceOf = (name, prices) => (goodPrice(prices[name]) ? prices[name] : MENU[name].price);
+const allPrices = (prices) => Object.fromEntries(Object.keys(MENU).map((name) => [name, priceOf(name, prices)]));
+
 // Guest items: names must be on the menu; the price always comes from the menu.
-function guestItems(list, off) {
+// If the guest's page showed a different price, nothing is ordered: the page shows the new one and asks again.
+function guestItems(list, off, prices) {
   if (!Array.isArray(list) || !list.length || list.length > 30) throw new Error('Nothing to order.');
   const out = [];
+  let moved = false;
   for (const x of list) {
     const m = MENU[x && x.name], qty = Math.floor(+(x && x.qty));
     if (!m) throw new Error('Not on the menu: ' + clean(x && x.name, 60));
     if (off.includes(m.name)) throw new Error(m.name + ' is not available today.');
     if (!(qty >= 1 && qty <= 20)) throw new Error('Bad quantity.');
+    const price = priceOf(m.name, prices);
+    if (x.price != null && x.price !== price) moved = true;
     const dup = out.find((o) => o.name === m.name);
-    if (dup) dup.qty = Math.min(20, dup.qty + qty); else out.push({ name: m.name, hi: m.hi, qty, price: m.price });
+    if (dup) dup.qty = Math.min(20, dup.qty + qty); else out.push({ name: m.name, hi: m.hi, qty, price });
   }
+  if (moved) throw Object.assign(new Error('Some prices have changed. Please check the total and send again.'), { prices: allPrices(prices) });
   return out;
 }
 // Family items: menu items or anything custom with its own price (e.g. a late-checkout chai on the house = ₹0).
-function staffItems(list) {
+function staffItems(list, prices) {
   if (!Array.isArray(list) || list.length > 40) throw new Error('Bad items.');
   return list.map((x) => {
     const name = clean(x && x.name, 60), m = MENU[name];
-    const qty = Math.floor(+x.qty), price = x.price == null && m ? m.price : Math.round(+x.price);
+    const qty = Math.floor(+x.qty), price = x.price == null && m ? priceOf(name, prices) : Math.round(+x.price);
     if (!name || !(qty >= 1 && qty <= 99) || !(price >= 0 && price <= 50000)) throw new Error('Bad item: ' + name);
     return { name, hi: m ? m.hi : clean(x.hi, 60) || name, qty, price };
   });
@@ -301,7 +318,8 @@ async function guestOrder(req, env, ctx) {
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE ip = ? AND created > ?').bind(ip, now() - HOUR).first();
   if (recent.n >= 10) return json(req, 429, { error: 'Too many orders in an hour. Please message us on WhatsApp.' });
   let items;
-  try { items = guestItems(b.items, await offList(env)); } catch (e) { return json(req, 400, { error: e.message }); }
+  const off = await offList(env), prices = await priceList(env);
+  try { items = guestItems(b.items, off, prices); } catch (e) { return json(req, e.prices ? 409 : 400, { error: e.message, prices: e.prices }); }
   const created = now();
   const st = serveTime(b.when, b.time, created, notice(items));
   const stay = await stayAt(env, created);
@@ -432,7 +450,8 @@ async function staffRoute(req, env, ctx, url, who) {
     }
     if (!act && m === 'PUT') {
       let items;
-      try { items = staffItems(body.items); } catch (e) { return json(req, 400, { error: e.message }); }
+      const prices = await priceList(env);
+      try { items = staffItems(body.items, prices); } catch (e) { return json(req, 400, { error: e.message }); }
       if (!items.length) return json(req, 400, { error: 'An order needs at least one item. Cancel it instead.' });
       const asked = Number.isFinite(+body.serveAt) && +body.serveAt > 0 ? +body.serveAt : null;
       const serveAt = asked != null && Math.floor(asked / MIN) !== Math.floor(o.serve_at / MIN) ? asked : o.serve_at;
@@ -454,7 +473,8 @@ async function staffRoute(req, env, ctx, url, who) {
 
   if (p === '/api/staff-order' && m === 'POST') {
     let items;
-    try { items = staffItems(body.items); } catch (e) { return json(req, 400, { error: e.message }); }
+    const prices = await priceList(env);
+    try { items = staffItems(body.items, prices); } catch (e) { return json(req, 400, { error: e.message }); }
     if (!items.length) return json(req, 400, { error: 'Add at least one item.' });
     const t = now(), serveAt = Number.isFinite(+body.serveAt) && +body.serveAt > 0 ? +body.serveAt : t;
     let stay = null;
@@ -532,6 +552,29 @@ async function staffRoute(req, env, ctx, url, who) {
     await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('off', ?)").bind(JSON.stringify(next)).run();
     return json(req, 200, { off: next });
   }
+  // A dish's new price. Orders already placed keep the price saved in them.
+  if (p === '/api/menu/price' && m === 'POST') {
+    const name = String(body.name || ''), price = body.price, from = body.from;
+    if (!MENU[name]) return json(req, 400, { error: 'Not on the menu.' });
+    if (!goodPrice(price)) return json(req, 400, { error: 'दाम ₹' + PRICE_MIN + ' से ₹' + PRICE_MAX + ' के बीच, पूरे रुपये में · Whole rupees, ₹' + PRICE_MIN + ' to ₹' + PRICE_MAX });
+    const changed = async () => {
+      const cur = priceOf(name, await priceList(env));
+      return json(req, 409, { error: 'दाम अभी-अभी बदला गया है, अब ₹' + cur + ' · The price was just changed, it is ₹' + cur + ' now', price: cur });
+    };
+    if (from !== priceOf(name, await priceList(env))) return changed();
+    if (price === from) return json(req, 200, { name, price });
+    // Only this dish is touched, and only if it still has the price that phone showed: two phones saving at once can't undo each other.
+    const path = '$."' + name + '"';
+    const r = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO kv (k, v) VALUES ('prices', json_object(?1, CAST(?2 AS INTEGER)))
+          ON CONFLICT(k) DO UPDATE SET v = json_set(v, ?3, CAST(?2 AS INTEGER)) WHERE COALESCE(json_extract(v, ?3), ?4) = ?5`)
+        .bind(name, price, path, MENU[name].price, from),
+      env.DB.prepare('INSERT INTO log (order_id, at, who, what) SELECT NULL, ?, ?, ? WHERE changes() = 1')
+        .bind(now(), who, 'price: ' + name + ' ₹' + from + ' -> ₹' + price),
+    ]);
+    if (!r[0].meta.changes) return changed();
+    return json(req, 200, { name, price });
+  }
   return json(req, 404, { error: 'Not found.' });
 }
 
@@ -539,8 +582,8 @@ async function handle(req, env, ctx) {
   const url = new URL(req.url), p = url.pathname, m = req.method;
   if (m === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   if (p === '/api/menu' && m === 'GET') {
-    const off = await offList(env);
-    return json(req, 200, { sections: SECTIONS.map(([t, items]) => ({ t, items: items.map(([name, price, hi, n]) => ({ name, price, hi, notice: n || 0, d: DETAILS[name] || null, off: off.includes(name) })) })) });
+    const off = await offList(env), prices = await priceList(env);
+    return json(req, 200, { sections: SECTIONS.map(([t, items]) => ({ t, items: items.map(([name, , hi, n]) => ({ name, price: priceOf(name, prices), hi, notice: n || 0, d: DETAILS[name] || null, off: off.includes(name) })) })) });
   }
   if (p === '/api/order' && m === 'POST') return guestOrder(req, env, ctx);
   const g = p.match(/^\/api\/order\/(\d+)$/);

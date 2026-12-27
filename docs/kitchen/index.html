@@ -104,6 +104,11 @@
   .mi .n { flex: 1; font-size: 18px; }
   .mi.off .n { text-decoration: line-through; color: var(--faint); }
   .mi .d { font-size: 15px; color: var(--teak); margin-top: 4px; line-height: 1.35; }
+  .mi .pr { display: block; border: 1px solid var(--sand); background: var(--card); border-radius: 12px; padding: 9px 14px; margin-top: 8px; font-size: 19px; font-weight: 700; color: var(--teak); }
+  .prow { display: flex; align-items: center; gap: 10px; font-size: 34px; font-weight: 800; color: var(--teak); }
+  .prow .inp { font-size: 34px; font-weight: 800; padding: 10px 14px; }
+  .pgo { text-align: center; font-size: 42px; font-weight: 800; color: var(--teak); margin: 14px 0; }
+  .pgo s { color: var(--faint); font-weight: 600; text-decoration: none; }
   .switch { border: 1px solid var(--sand); background: var(--card); border-radius: 99px; padding: 8px 12px; font-size: 14px; min-width: 120px; }
   .mi.off .switch { background: var(--red); color: #fff; border-color: var(--red); }
 
@@ -327,7 +332,7 @@
           state.captain = j.captain; if (!$('#sheet').hidden) closeEditor();
           paintOrders(); if (state.tab === 'stays') paintStays(); if (state.tab === 'menu') paintMenu();
         }
-        if (!r.ok) { var er = new Error(j.error || 'गड़बड़ हुई — try again'); er.status = r.status; throw er; }
+        if (!r.ok) { var er = new Error(j.error || 'गड़बड़ हुई — try again'); er.status = r.status; er.j = j; throw er; }
         return j;
       });
     });
@@ -597,7 +602,7 @@
   function noAnswer() { if (wentOld()) state.oldAt = state.okAt; else if (!state.old) return; if (state.old !== 'net') { state.old = 'net'; paintOrders(); } }
   // Nothing can be changed from an old list: the order may have been edited on another phone since.
   document.addEventListener('click', function (e) {
-    if (!state.old || !e.target.closest('[data-act],[data-captain],[data-add],[data-paid],[data-unpaid],[data-off]')) return;
+    if (!state.old || !e.target.closest('[data-act],[data-captain],[data-add],[data-paid],[data-unpaid],[data-off],[data-pr],#pr-yes')) return;
     e.preventDefault(); e.stopPropagation();
     say(state.old === 'wait' ? L('एक सेकंड… नया देख रहे हैं', 'One second, updating…') : L('नेटवर्क नहीं', 'No network'));
   }, true);
@@ -638,6 +643,7 @@
   function menuFlat() { var out = []; state.menu.forEach(function (s) { s.items.forEach(function (i) { out.push(i); }); }); return out; }
   function ensureMenu() { return state.menu.length ? Promise.resolve() : api('/api/menu').then(function (j) { state.menu = j.sections; }); }
   function openEditor(o, stay) {
+    if (state.menu.length) freshMenu();      // prices may have been changed on another phone
     ensureMenu().then(function () {
       ed = o ? { timeTouched: false, id: o.id, items: o.items.map(function (i) { return Object.assign({}, i); }), serveAt: o.serveAt, note: o.note || '', status: o.status }
              : { id: null, stay: stay, items: [], serveAt: nowMs(), note: '', served: true };
@@ -668,6 +674,12 @@
     if (ed.id && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" id="ed-cancel" style="flex:1;color:var(--red)">' + L('ऑर्डर रद्द करें — Cancel order', 'Cancel order') + '</button></div>';
     $('#panel').innerHTML = h;
   }
+  function paintPick() {
+    var n = 0;
+    $('#ed-pick').innerHTML = '<div class="pick">' + state.menu.map(function (s) {
+      return '<div class="sec">' + esc(s.t) + '</div>' + s.items.map(function (i) { return '<button data-menu="' + (n++) + '"><span>' + (EN ? esc(i.name) : esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span>') + '</span><span>' + rs(i.price) + '</span></button>'; }).join('');
+    }).join('') + '</div>';
+  }
   function readTime() {
     var day = ($('#ed-day [aria-pressed="true"]') || {}).getAttribute ? $('#ed-day [aria-pressed="true"]').getAttribute('data-day') : parts(ed.serveAt).key;
     var t = ($('#ed-time').value || timeVal(ed.serveAt)).split(':');
@@ -686,13 +698,7 @@
       if (have) have.qty++; else ed.items.push({ name: m.name, hi: m.hi, qty: 1, price: m.price });
       return paintEditor();
     }
-    if (t.id === 'ed-add') {
-      var n = 0;
-      $('#ed-pick').innerHTML = '<div class="pick">' + state.menu.map(function (s) {
-        return '<div class="sec">' + esc(s.t) + '</div>' + s.items.map(function (i) { return '<button data-menu="' + (n++) + '"><span>' + (EN ? esc(i.name) : esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span>') + '</span><span>' + rs(i.price) + '</span></button>'; }).join('');
-      }).join('') + '</div>';
-      return;
-    }
+    if (t.id === 'ed-add') return paintPick();
     if (t.id === 'ed-cadd') {
       var name = $('#ed-cname').value.trim(), price = Math.round(+$('#ed-cprice').value);
       if (!name || !(price >= 0)) return say(L('नाम और दाम डालें — name and price', 'Add a name and price'));
@@ -777,19 +783,77 @@
   function loadMenu() {
     return api('/api/menu').then(function (j) { state.menu = j.sections; paintMenu(); }).catch(fail);
   }
+  function freshMenu() {      // quietly
+    return api('/api/menu').then(function (j) {
+      if (JSON.stringify(j.sections) === JSON.stringify(state.menu)) return;
+      state.menu = j.sections;
+      if (state.tab === 'menu') paintMenu();
+      if (ed && $('#ed-pick') && $('#ed-pick').innerHTML) paintPick();
+    }).catch(function () {});
+  }
   function paintMenu() {
     var offN = 0; state.menu.forEach(function (s) { s.items.forEach(function (i) { if (i.off) offN++; }); });
     $('#tab-menu').innerHTML = capBanner() + '<h2>' + L('अभी क्या नहीं मिलेगा — NOT AVAILABLE', 'NOT AVAILABLE') + '</h2><div class="meta" style="margin:0 4px 10px">' + (EN ? 'Everything is on by default. Tick only what you can\'t make right now; guests won\'t be able to order it. It stays off until you untick it.'
-        : 'बाकी सब मिलता है। जो अभी नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे। जब तक हटाएं नहीं, बंद रहेगा।<br><span class="en">Everything is on by default. Tick only what you can\'t make right now. It stays off until you untick it.</span>') + '</div>' +
+        : 'बाकी सब मिलता है। जो अभी नहीं बन सकता, सिर्फ़ उस पर ☐ टिक करें — मेहमान उसे ऑर्डर नहीं कर पाएंगे। जब तक हटाएं नहीं, बंद रहेगा।<br><span class="en">Everything is on by default. Tick only what you can\'t make right now. It stays off until you untick it.</span>') +
+      (isCap() ? '<br>' + (EN ? 'To change a price, tap it.' : 'दाम बदलने के लिए दाम पर टैप करें। <span class="en">To change a price, tap it.</span>') : '') + '</div>' +
       (offN ? '<div class="warn" style="margin:0 0 12px">' + L(offN + ' चीज़ अभी नहीं मिलेगी', offN + ' item' + (offN > 1 ? 's' : '') + ' not available') + '</div>' : '') +
       state.menu.map(function (s) {
         return '<div class="card"><b>' + esc(s.t) + '</b>' + s.items.map(function (i) {
-          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + ' <span class="en">' + rs(i.price) + '</span>' : esc(i.hi) + ' <span class="en">' + esc(i.name) + ' · ' + rs(i.price) + '</span>') +
-            (i.d ? '<div class="d">' + esc(EN ? i.d[0] : i.d[1]) + '</div>' : '') + '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('अभी नहीं', 'Not available') + '</button></div>';
+          return '<div class="mi' + (i.off ? ' off' : '') + '"><div class="n">' + (EN ? esc(i.name) + (isCap() ? '' : ' <span class="en">' + rs(i.price) + '</span>') : esc(i.hi) + ' <span class="en">' + esc(i.name) + (isCap() ? '' : ' · ' + rs(i.price)) + '</span>') +
+            (i.d ? '<div class="d">' + esc(EN ? i.d[0] : i.d[1]) + '</div>' : '') +
+            (isCap() ? '<button class="pr" data-pr="' + esc(i.name) + '" aria-label="' + esc(L(i.hi, i.name)) + ' ' + rs(i.price) + ', ' + L('दाम बदलें', 'change price') + '">' + rs(i.price) + ' ✏️</button>' : '') +
+            '</div><button class="switch"' + (isCap() ? '' : ' disabled') + ' role="checkbox" aria-checked="' + !!i.off + '" data-off="' + esc(i.name) + '" data-v="' + (i.off ? 0 : 1) + '">' + (i.off ? '☑ ' : '☐ ') + L('अभी नहीं', 'Not available') + '</button></div>';
         }).join('') + '</div>';
       }).join('');
   }
+  // ---- change a price: type it, see "₹50 → ₹60", then save ----
+  var PRICE_MAX = 5000;
+  function openPrice(name, typed, note, now) {
+    var i = menuFlat().find(function (x) { return x.name === name; }); if (!i) return;
+    if (now) i.price = now;
+    var title = '<div style="font-size:22px;font-weight:700">' + (EN ? esc(i.name) : esc(i.hi) + ' <span class="en">' + esc(i.name) + '</span>') + '</div>';
+    ed = null;
+    $('#panel').innerHTML = '<h3>' + B('दाम बदलें ', 'Change price') + '</h3>' + title +
+      (note ? '<div class="warn">' + esc(note) + '</div>' : '') +
+      '<div class="meta" style="font-size:17px">' + L('अभी का दाम: ', 'Price now: ') + '<b>' + rs(i.price) + '</b></div>' +
+      '<label class="f" for="pr-in">' + B('नया दाम ', 'New price') + '</label><div class="prow">₹<input class="inp" id="pr-in" inputmode="numeric" autocomplete="off" maxlength="6" value="' + esc(typed || '') + '"></div><div class="warn" id="pr-err" role="alert" hidden></div>' +
+      '<div class="row"><button class="btn" id="pr-next">' + B('आगे', 'Next') + '</button><button class="btn ghost" id="pr-close">' + B('बंद', 'Close') + '</button></div>';
+    $('#sheet').hidden = false; $('#pr-in').focus();
+    function no(t) { var e = $('#pr-err'); e.textContent = t; e.hidden = false; $('#pr-in').focus(); }
+    function next() {
+      // a Hindi keyboard can type ६० for 60
+      var t = $('#pr-in').value.replace(/[०-९]/g, function (d) { return d.charCodeAt(0) - 0x966; }).replace(/[\s₹,]/g, ''), v = +t;
+      if (!/^\d+$/.test(t) || v < 1 || v > PRICE_MAX) return no(L('₹1 से ₹' + PRICE_MAX + ' के बीच पूरा दाम डालें', 'Type a whole price, ₹1 to ₹' + PRICE_MAX));
+      if (v === i.price) return no(L('दाम पहले से ' + rs(v) + ' है', 'It is already ' + rs(v)));
+      confirmPrice(v);
+    }
+    function confirmPrice(v) {
+      var shown = Date.now(), big = v >= i.price * 2 || v <= i.price / 2;
+      $('#panel').innerHTML = '<h3>' + B('यह दाम रखें? ', 'Save this price?') + '</h3>' + title +
+        '<div class="pgo"><s>' + rs(i.price) + '</s> → ' + rs(v) + '</div>' +
+        (big ? '<div class="warn">' + B('⚠️ बहुत बड़ा बदलाव है, एक बार फिर देख लें', '⚠️ That is a big change, please check it') + '</div>' : '') +
+        '<div class="meta">' + L('मेहमान के मेन्यू में भी यही दाम दिखेगा। पुराने ऑर्डर नहीं बदलेंगे।<br><span class="en">Guests will see this price too. Old orders stay as they are.</span>', 'Guests will see this price too. Old orders stay as they are.') + '</div>' +
+        '<div class="row"><button class="btn ok" id="pr-yes">' + B('✓ सेव करें', 'Save') + '</button><button class="btn ghost" id="pr-back">' + B('वापस', 'Back') + '</button></div>';
+      $('#panel').onclick = function (ev) {
+        if (ev.target.closest('#pr-back')) return openPrice(name, String(v));
+        var y = ev.target.closest('#pr-yes'); if (!y || Date.now() - shown < 600) return;      // a double tap on Next must not save
+        y.disabled = true;
+        api('/api/menu/price', { method: 'POST', body: { name: name, price: v, from: i.price } }).then(function () {
+          i.price = v; closeEditor(); paintMenu(); loadMenu(); say('✓ ' + L(i.hi, i.name) + ' ' + rs(v));
+        }).catch(function (x) {
+          if (x.status === 409 && x.j && x.j.price) { openPrice(name, String(v), x.message, x.j.price); return paintMenu(); }
+          y.disabled = false; fail(x);
+        });
+      };
+    }
+    $('#panel').onclick = function (ev) {
+      if (ev.target.closest('#pr-close')) return closeEditor();
+      if (ev.target.closest('#pr-next')) next();
+    };
+    $('#pr-in').onkeydown = function (ev) { if (ev.key === 'Enter') next(); };
+  }
   $('#tab-menu').addEventListener('click', function (e) {
+    var p = e.target.closest('[data-pr]'); if (p) return openPrice(p.getAttribute('data-pr'));
     var b = e.target.closest('[data-off]'); if (!b) return;
     b.disabled = true;
     api('/api/menu/off', { method: 'POST', body: { name: b.getAttribute('data-off'), off: b.getAttribute('data-v') === '1' } }).then(loadMenu).catch(fail);
@@ -903,7 +967,7 @@
     $('#login').hidden = true; $('#app').hidden = false;
     paintShell(); showSaved(); paintChip(); loadOrders().then(warm); if (cal) { cal.start(); if (state.tab === 'cal') cal.enter(); } if (laundry && state.tab === 'laundry') laundry.enter(); ensureMenu().catch(function () {}); loadSettings().catch(function () {});
     clearInterval(poll);
-    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } if (laundry && state.tab === 'laundry') laundry.refresh(); } }, 15000);
+    poll = setInterval(function () { if (!document.hidden) { loadOrders(); if (state.tab === 'stays') loadStays(); if (state.tab === 'menu') freshMenu(); if (cal && state.tab === 'cal' && Date.now() - calAt > 60000) { calAt = Date.now(); cal.refresh(); } if (laundry && state.tab === 'laundry') laundry.refresh(); } }, 15000);
     clearInterval(tickT);
     tickT = setInterval(function () { if (!document.hidden && wentOld()) noAnswer(); if (!document.hidden && state.tab === 'orders' && $('#sheet').hidden) paintOrders(); }, 30000);   // keep "in 20 minutes" fresh
   }

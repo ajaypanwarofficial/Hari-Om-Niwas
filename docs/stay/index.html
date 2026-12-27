@@ -572,7 +572,8 @@ var WIFI_API = 'https://hon-sync-timer.panwarajay149.workers.dev/wifi';
 var KITCHEN_API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : 'https://hon-kitchen.panwarajay149.workers.dev';
 var HOME  = '26.30972,73.04837';            // our pin, used as the start of every Directions link
 
-// Kitchen menu, from the Menu Book. 4th field '1h' / '2h' = hours of notice; shows a tag and a warning if ordered too soon.
+// Kitchen menu, from the Menu Book. The prices here are only a fallback: the kitchen's current ones are fetched and shown instead (applyPrices).
+// 4th field '1h' / '2h' = hours of notice; shows a tag and a warning if ordered too soon.
 var MENU = [
   { t: 'Chai & coffee', h: 'Any time we are awake', items: [
     ['Chai', 50, 'Adrak, a little masala, boiled the proper way. Sugar on the side.'],
@@ -736,7 +737,7 @@ var NEAR = [
       // one dish, several fillings or leaves: a counter for each
       return '<div class="item has-v">' + head + '</div>' + it[4].map(function (v, n) {
         var name = it[0] + ' (' + v + ')', j = flat.push([name, it[1], '', it[3]]) - 1;
-        return '<div class="item sub' + (n === it[4].length - 1 ? ' last' : '') + '" data-i="' + j + '"><div class="k"><b>' + esc(v) + '</b></div>' + step(name) + '</div>';
+        return '<div class="item sub' + (n === it[4].length - 1 ? ' last' : '') + '" data-i="' + j + '"><div class="k"><b>' + esc(v) + '</b><span class="p" hidden></span></div>' + step(name) + '</div>';
       }).join('');
     }).join('');
   }).join('');
@@ -748,6 +749,35 @@ var NEAR = [
     row.classList.toggle('on', qty[i] > 0);
     sendErr = ''; sendLocked = false; sum();
   });
+  // ---- today's prices, from the kitchen ----
+  var moved = {}, hold = false;   // moved: picked dishes whose price changed on this page, { name: old price }
+  function applyPrices(now) {
+    var news = false;
+    flat.forEach(function (it, i) {
+      var p = now[it[0]], was = it[1];
+      if (typeof p !== 'number' || p === was) return;
+      if (qty[i]) { if (moved[it[0]] == null) moved[it[0]] = was; if (moved[it[0]] === p) delete moved[it[0]]; else news = true; }
+      it[1] = p;
+    });
+    $$('#menu .item').forEach(function (row) {
+      if (row.classList.contains('sub')) return;
+      if (!row.classList.contains('has-v')) { row.querySelector('.p').textContent = rupee(flat[+row.getAttribute('data-i')][1]); return; }
+      // several fillings: one price beside the dish while they all cost the same, else each shows its own
+      var subs = [], x = row.nextElementSibling;
+      while (x && x.classList.contains('sub')) { subs.push(x); x = x.nextElementSibling; }
+      var ps = subs.map(function (y) { return flat[+y.getAttribute('data-i')][1]; });
+      var one = ps.every(function (p) { return p === ps[0]; });
+      row.querySelector('.p').textContent = rupee(ps[0]); row.querySelector('.p').hidden = !one;
+      subs.forEach(function (y, n) { var e = y.querySelector('.p'); e.textContent = rupee(ps[n]); e.hidden = one; });
+    });
+    // a second tap already on its way must not accept a price the guest hasn't read
+    if (news) { hold = true; setTimeout(function () { hold = false; sum(); }, 1200); }
+    sum();
+  }
+  function movedText(list) {
+    var t = list.filter(function (x) { return moved[x.it[0]] != null; }).map(function (x) { return x.it[0] + ' is now ' + rupee(x.it[1]) + ' (was ' + rupee(moved[x.it[0]]) + ')'; });
+    return t.length ? 'Our price has changed: ' + t.join(', ') + '. Please check the new total before you send.' : '';
+  }
   var when = '';   // no default: the guest picks it in the confirm sheet
   $('#when').addEventListener('click', function (e) {
     var b = e.target.closest('[data-when]'); if (!b) return;
@@ -773,13 +803,15 @@ var NEAR = [
     $('#review').disabled = !n;
     if (!$('#confirm').hidden && !sending) { if (!n) { closeConfirm(true); } else renderConfirm(list); }
     var ready = !!when && !(when === 'time' && !$('#when-time').value);
-    $('#send').disabled = !n || sending || !ready || sendLocked;
-    if (!sending) $('#send').lastChild.textContent = sendLocked ? 'Not sure it went through' : ready ? 'Confirm & send to kitchen' : (when === 'time' ? 'Pick a time first' : 'Choose when you would like it');
+    var news = movedText(list);
+    $('#send').disabled = !n || sending || !ready || sendLocked || hold;
+    if (!sending) $('#send').lastChild.textContent = sendLocked ? 'Not sure it went through' : ready ? (news ? 'Confirm ' + rupee(total) + ' & send' : 'Confirm & send to kitchen') : (when === 'time' ? 'Pick a time first' : 'Choose when you would like it');
     var warn = '';
     var soon = when === 'Now, please' || (when === 'In about an hour' && need > 1);
     if (when === 'time' && $('#when-time').value) { var tp = $('#when-time').value.split(':'), now = new Date(), at = new Date(); at.setHours(+tp[0], +tp[1], 0, 0); if (at < now) at.setDate(at.getDate() + 1); soon = at - now < need * 3600 * 1000; }
     if (need && soon) warn = 'Some of this is cooked from scratch and needs about ' + (need === 1 ? 'an hour' : need + ' hours') + '. We will tell you the time.';
-    if (sendErr) { $('#warn').innerHTML = esc(sendErr) + ' <a href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener">Send on WhatsApp instead</a>'; $('#warn').hidden = false; return; }
+    if (news) warn = news + (warn ? ' ' + warn : '');
+    if (sendErr) { $('#warn').innerHTML = esc(sendErr) + (news ? ' ' + esc(news) : '') + ' <a href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener">Send on WhatsApp instead</a>'; $('#warn').hidden = false; return; }
     $('#warn').textContent = warn; $('#warn').hidden = !warn;
   }
   var sending = false, sendErr = '', sendLocked = false;
@@ -788,7 +820,7 @@ var NEAR = [
     return 'Hi! Food order from upstairs' + (ROOM ? ' (' + ROOM + ')' : '') + ':\n\n' + lines.join('\n') + '\n\nTotal: ' + rupee(total) + '\nWhen: ' + whenText() + (note ? '\nNote: ' + note : '');
   }
   function clearPicks() {
-    qty = {};
+    qty = {}; moved = {};
     $$('#menu .item[data-i]').forEach(function (row) { row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; });
     $('#note').value = '';
     when = ''; $$('#when [data-when]').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
@@ -808,7 +840,7 @@ var NEAR = [
     }
     fetch(KITCHEN_API + '/api/order', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
-      body: JSON.stringify({ items: list.map(function (x) { return { name: x.it[0], qty: x.n }; }), when: whenKey, time: $('#when-time').value, note: note, room: room, k: key })
+      body: JSON.stringify({ items: list.map(function (x) { return { name: x.it[0], qty: x.n, price: x.it[1] }; }), when: whenKey, time: $('#when-time').value, note: note, room: room, k: key })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; });
     }, function (e) { return { s: e && e.name === 'AbortError' ? -1 : 0, j: {} }; })
@@ -818,6 +850,8 @@ var NEAR = [
           try { localStorage.setItem('hon-order', JSON.stringify(o)); } catch (e) {}
           clearPicks(); done(); closeConfirm(true);
           try { showOrder(o, 'new'); placedBox(o); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
+        } else if (res.s === 409 && res.j.prices) {   // a price changed since this page was opened: nothing was ordered, show it and ask again
+          applyPrices(res.j.prices); done(); $('#warn').scrollIntoView({ block: 'nearest' });
         } else if (res.s === 400) {
           sendErr = res.j.error || 'Something in the order is not right.'; done(); loadOff();
         } else if (res.s === 0 || res.s === 403 || res.s === 429) {
@@ -892,22 +926,24 @@ var NEAR = [
     if (last && Date.now() - last.at < 36 * 3600 * 1000 && Date.now() < last.serveAt + 6 * 3600 * 1000) checkOrder(last);
   } catch (e) {}
 
-  // ---- dishes we can't make right now (stay off until the kitchen turns them back on) ----
+  // ---- today's prices, and dishes we can't make right now (stay off until the kitchen turns them back on) ----
   function loadOff() {
     if (!window.fetch) return;
     fetch(KITCHEN_API + '/api/menu', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-      var off = {};
-      (j.sections || []).forEach(function (s) { s.items.forEach(function (i) { if (i.off) off[i.name] = 1; }); });
+      var off = {}, now = {};
+      (j.sections || []).forEach(function (s) { s.items.forEach(function (i) { now[i.name] = i.price; if (i.off) off[i.name] = 1; }); });
       $$('#menu .item[data-i]').forEach(function (row) {
         var i = +row.getAttribute('data-i'), name = flat[i][0], isOff = !!off[name], b = row.querySelector('b');
         row.classList.toggle('off', isOff);
         var tag = row.querySelector('.nt'); if (tag) tag.remove();
         if (isOff) { b.insertAdjacentHTML('afterend', '<span class="nt">Not available right now</span>'); if (qty[i]) { qty[i] = 0; row.classList.remove('on'); row.querySelector('.step span').textContent = '0'; } }
       });
-      sum();
+      applyPrices(now);
     }).catch(function () {});
   }
   loadOff();
+  // back on this page after a while: the menu may have changed (not in the middle of confirming an order)
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && $('#confirm').hidden) loadOff(); });
 
   // ---- guide ----
   // The guide index is grouped by what you want to do; each group lists its GUIDE lists by id.
