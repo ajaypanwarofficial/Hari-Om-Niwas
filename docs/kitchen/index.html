@@ -839,8 +839,10 @@
         var y = ev.target.closest('#pr-yes'); if (!y || Date.now() - shown < 600) return;      // a double tap on Next must not save
         y.disabled = true;
         api('/api/menu/price', { method: 'POST', body: { name: name, price: v, from: i.price } }).then(function () {
-          i.price = v; closeEditor(); paintMenu(); loadMenu(); say('✓ ' + L(i.hi, i.name) + ' ' + rs(v));
+          i.price = v; if (y.isConnected) closeEditor(); paintMenu();      // not if another sheet was opened meanwhile
+          loadMenu(); say('✓ ' + L(i.hi, i.name) + ' ' + rs(v));
         }).catch(function (x) {
+          if (!y.isConnected) return fail(x);
           if (x.status === 409 && x.j && x.j.price) { openPrice(name, String(v), x.message, x.j.price); return paintMenu(); }
           y.disabled = false; fail(x);
         });

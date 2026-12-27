@@ -851,7 +851,9 @@ var NEAR = [
           clearPicks(); done(); closeConfirm(true);
           try { showOrder(o, 'new'); placedBox(o); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
         } else if (res.s === 409 && res.j.prices) {   // a price changed since this page was opened: nothing was ordered, show it and ask again
-          applyPrices(res.j.prices); done(); $('#warn').scrollIntoView({ block: 'nearest' });
+          moved = {}; applyPrices(res.j.prices); done();      // "was" = the price just sent
+          if ($('#confirm').hidden) openConfirm();            // they left the sheet while it was sending
+          $('#warn').scrollIntoView({ block: 'nearest' });
         } else if (res.s === 400) {
           sendErr = res.j.error || 'Something in the order is not right.'; done(); loadOff();
         } else if (res.s === 0 || res.s === 403 || res.s === 429) {
@@ -869,8 +871,9 @@ var NEAR = [
   }
   function openConfirm() {
     if (!picked().length) return;
-    sendErr = ''; sendLocked = false; sum();
+    sendErr = ''; sendLocked = false;
     $('#confirm').hidden = false; document.body.style.overflow = 'hidden';
+    sum();      // after it is shown: sum() draws the list and total only in an open sheet
     var first = $('#when [aria-pressed="true"]') || $('#when [data-when]'); if (first) first.focus();
   }
   function closeConfirm(force) {
