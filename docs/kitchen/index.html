@@ -409,7 +409,7 @@
       var c = $('#alerts-chip');
       c.classList.toggle('off', st !== 'on');
       c.textContent = st === 'on' ? L('🔔 अलर्ट चालू', '🔔 Alerts on') : st === 'denied' ? L('🔕 अलर्ट बंद (सेटिंग)', '🔕 Blocked (settings)') : st === 'install' ? L('🔕 पहले ऐप जोड़ें', '🔕 Install first') : st === 'unsupported' ? L('🔕 अलर्ट नहीं चलेगा', '🔕 No alerts here') : L('🔕 अलर्ट चालू करें', '🔕 Turn on alerts');
-      c.dataset.state = st;
+      c.dataset.state = st; state.alerts = st;
   }
   function turnOnAlerts() {
     if (!pushSupported()) { tab('me'); return say(isIOS ? L('पहले Add to Home Screen करें', 'Add to Home Screen first') : L('यह ब्राउज़र अलर्ट नहीं देता', 'This browser can\'t show alerts')); }
@@ -730,6 +730,7 @@
   function loadStays() {
     return api('/api/stays').then(function (j) { state.stays = j.stays; paintStays(); }).catch(fail);
   }
+  // The bill stays open on top till 12 noon on checkout day (s.current), but "Here now" goes at 10 am, checkout time.
   function paintStays() {
     state.billOrders = {};
     var h = '';
@@ -740,7 +741,7 @@
         return '<tr class="bx"' + (isCap() ? ' data-act="edit" data-id="' + o.id + '"' : '') + '><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(EN ? i.name : i.hi); }).join(', ') +
           '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div></td><td>' + rs(o.total) + '</td></tr>';
       }).join('');
-      var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
+      var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current && nowMs() < Date.parse(s.end + 'T10:00:00+05:30') ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
         '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + L(' बाकी', ' due') + '</div>' : '') + '</div></div>';
       var due = s.total - (s.paid ? s.paid.amount : 0);
       var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') +
@@ -871,15 +872,23 @@
     return t + (s < 90 ? L(' · ' + s + ' सेकंड में पहुँचा', ' · arrived in ' + s + ' sec') : L(' · ' + m + ' मिनट देर से', ' · ' + m + ' min late'));
   }
   function paintMe(gently) {   // gently: not while the UPI ID is being typed
-    var timeout = new Promise(function (r) { setTimeout(function () { r('unsupported'); }, 2500); });
-    Promise.race([alertState().catch(function () { return 'unsupported'; }), timeout]).then(function (st) {
+    // Draw at once with what we already know, then ask again and redraw only what changed, so nothing blinks.
+    var shown = null;
+    if (state.alerts) draw(state.alerts);
+    var timeout = new Promise(function (r) { setTimeout(function () { r(shown || 'unsupported'); }, 2500); });
+    Promise.race([alertState().then(function (st) { showChip(st); return st; }).catch(function () { return 'unsupported'; }), timeout]).then(function (st) {
+      if (st !== shown && !(shown && document.activeElement && document.activeElement === $('#me-upi'))) draw(st);
+    });
+    loadSubs();
+    function draw(st) {
       if (gently && document.activeElement && document.activeElement === $('#me-upi')) return;
+      shown = st;
       var how = st === 'install' ? (isIOS ? L('iPhone पर: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, फिर वहाँ से खोलें।', 'iPhone: Safari → Share ⬆︎ → <b>Add to Home Screen</b>, then open it from there.') : 'Chrome ⋮ → <b>Install app</b>.')
         : st === 'denied' ? L('फ़ोन की Settings → Notifications → Hari Om Niwas → Allow. (Blocked in phone settings.)', 'Phone Settings → Notifications → Hari Om Niwas → Allow.')
         : st === 'unsupported' ? L('यह ब्राउज़र अलर्ट नहीं देता। Chrome (Android) या होम-स्क्रीन ऐप (iPhone) इस्तेमाल करें।', 'This browser can\'t show alerts. Use Chrome (Android) or the home-screen app (iPhone).') : '';
       $('#tab-me').innerHTML = '<div class="card">' + (EN ? 'Signed in as <b>' + esc(nm(me)) + '</b>' : '<b>' + esc(nm(me)) + '</b> के फ़ोन पर <span class="en">signed in as ' + esc(me) + '</span>') +
         '<div class="row">' + (st === 'off' ? '<button class="btn go" id="me-on">' + B('अलर्ट चालू करें', 'Turn on alerts') + '</button>' : '') + '</div>' +
-        (how ? '<div class="tip">' + how + '</div>' : '') + '</div><div class="card"><b>🔔 ' + L('किसके फ़ोन पर अलर्ट', 'Phones that ring') + '</b><div id="me-subs"></div></div>' +
+        (how ? '<div class="tip">' + how + '</div>' : '') + '</div><div class="card"><b>🔔 ' + L('किसके फ़ोन पर अलर्ट', 'Phones that ring') + '</b><div id="me-subs">' + subsHtml() + '</div></div>' +
         '<div class="card"><b>📲 ' + L('पेमेंट QR', 'Payment QR') + '</b> <span class="en">' + L('किसी भी चीज़ के लिए — कमरा, खाना', 'for anything: room, food') + '</span>' +
         '<div class="row"><button class="btn ok" id="me-qr">' + B('QR दिखाएं', 'Show QR') + '</button></div>' +
         '<label class="f" for="me-upi">UPI ID</label><div class="two"><input class="inp" id="me-upi" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@bank" value="' + esc(state.upi || '') + '">' +
@@ -888,12 +897,20 @@
         '<div class="card"><b>' + L('भाषा', 'Language') + '</b> <span class="en">' + L('सिर्फ़ इस फ़ोन के लिए · this phone only', 'this phone only') + '</span>' +
         '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
         '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
-      api('/api/subs').then(function (j) {
-        $('#me-subs').innerHTML = j.subs.map(function (s) {
-          return '<div class="crow"><div style="flex:1"><b>' + esc(nm(s.who)) + '</b><br><span class="dates">' + arrived(s.last) + '</span></div><button class="btn ghost small lpay" data-ring="' + esc(s.who) + '">' + L('टेस्ट', 'Test') + '</button></div>';
-        }).join('') || L('कोई नहीं', 'none');
-      }).catch(function () {});
-    });
+    }
+  }
+  function subsHtml() {
+    if (!state.subs) return '<div class="meta">…</div>';
+    return state.subs.map(function (s) {
+      return '<div class="crow"><div style="flex:1"><b>' + esc(nm(s.who)) + '</b><br><span class="dates">' + arrived(s.last) + '</span></div><button class="btn ghost small lpay" data-ring="' + esc(s.who) + '">' + L('टेस्ट', 'Test') + '</button></div>';
+    }).join('') || L('कोई नहीं', 'none');
+  }
+  function loadSubs() {
+    return api('/api/subs').then(function (j) {
+      if (JSON.stringify(j.subs) === JSON.stringify(state.subs)) return;
+      state.subs = j.subs;
+      if ($('#me-subs')) $('#me-subs').innerHTML = subsHtml();
+    }).catch(function () {});
   }
   $('#tab-me').addEventListener('click', function (e) {
     if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
@@ -951,6 +968,7 @@
     if (!token || state.old) return;
     api('/api/stays').then(function (j) { if (token) { state.stays = j.stays; if (state.tab === 'stays') paintStays(); } }).catch(function () {});
     if (cal && state.tab !== 'cal') cal.warm();
+    loadSubs();
     if (laundry && state.tab !== 'laundry') laundry.warm();
   }
   // A newer version of the app has been saved on this phone (sw.js). Switch to it only when nobody is in the middle of something.
