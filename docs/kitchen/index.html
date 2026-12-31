@@ -92,6 +92,9 @@
   .bill td:last-child { text-align: right; white-space: nowrap; }
   .bill .t { color: var(--faint); font-size: 13px; }
   .bill tr.bx td { cursor: pointer; }
+  .billln { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 10px; background: var(--tint); border-radius: 10px; font-size: 15px; }
+  .billln .btn { flex: 0 0 auto; }
+  .billpick { width: 100%; margin-top: 10px; text-align: left; line-height: 1.4; }
   details > summary { list-style: none; cursor: pointer; }
   details > summary::-webkit-details-marker { display: none; }
 
@@ -528,10 +531,40 @@
   }
   // Does this phone still need to tap "Got it"? (New for everyone; for a cook, until the cook has tapped.)
   function mustAck(o) { return o.status === 'new'; }
+  // On a changeover day the order could be either guest's: say whose bill it is on, and let the captain move it.
+  function stayTxt(s) { return s ? esc(s.src || '') + ' · ' + dateRange(s.start, s.end) : L('किसी बिल में नहीं', 'No bill'); }
+  function billLine(o) {
+    if (!o.bills) return '';
+    return '<div class="billln"><span>🧾 ' + L('बिल: ', 'Bill: ') + '<b>' + stayTxt(o.stay).replace(' · ', '<br>') + '</b></span>' +
+      (isCap() ? '<button class="btn ghost small" data-bill="' + o.id + '">' + L('बिल बदलें', 'Change bill') + '</button>' : '') + '</div>';
+  }
+  function openBill(id) {
+    var o = state.orders.find(function (x) { return x.id === id; }) || state.billOrders[id];
+    if (!o || !o.bills) return;
+    var k = parts(o.created).key, from = o.stay ? o.stay.uid : null;
+    closeEditor();
+    $('#panel').innerHTML = '<h3>' + L('ऑर्डर #' + o.id + ' किसके बिल में?', 'Order #' + o.id + ': whose bill?') + '</h3>' +
+      '<div class="meta">' + o.items.map(function (i) { return i.qty + ' × ' + esc(EN ? i.name : i.hi); }).join(', ') + ' · ' + rs(o.total) + ' · ' + L('आया ', 'came ') + clockEn(o.created) + '</div>' +
+      o.bills.map(function (b, n) {
+        var on = b.uid === from, who = b.end === k ? L('जाने वाले मेहमान', 'Leaving guest') : b.start === k ? L('आने वाले मेहमान', 'New guest') : '';
+        return '<button class="btn ' + (on ? '' : 'ghost') + ' billpick" data-move="' + n + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + (who ? who + '<br>' : '') + '<span class="dates">' + stayTxt(b) + '</span></button>';
+      }).join('') + '<div class="row"><button class="btn ghost" id="ed-close">' + L('बंद', 'Close') + '</button></div>';
+    $('#sheet').hidden = false;
+    $('#panel').onclick = function (ev) {
+      var b = ev.target.closest('[data-move]'); if (!b) return;
+      var to = o.bills[+b.getAttribute('data-move')];
+      if (to.uid === from) return closeEditor();
+      Array.prototype.forEach.call(document.querySelectorAll('#panel [data-move]'), function (x) { x.disabled = true; });
+      api('/api/orders/' + o.id + '/move', { method: 'POST', body: { stayUid: to.uid, from: from } }).then(function (j) {
+        closeEditor(); replaceOrder(j); say(L('✓ बिल बदल गया: ', '✓ Now on: ') + (to.src || '') + ' ' + dateRange(to.start, to.end));
+      }).catch(function (e) { closeEditor(); fail(e); loadOrders(); if (state.tab === 'stays') loadStays(); });
+    };
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest('[data-bill]'); if (b) openBill(+b.getAttribute('data-bill')); });
   function orderCard(o) {
     var cls = mustAck(o) ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
     var seen = Object.keys(o.acks || {}).map(nm);
-    var meta = ['#' + o.id, o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : L('बुकिंग नहीं मिली', 'No booking found'), o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', L('आया ', 'came ') + clockEn(o.created), o.by !== 'guest' ? L('जोड़ा: ', 'added by ') + nm(o.by) : '', seen.length && o.status !== 'served' ? L('✓ ' + seen.join(', ') + ' ने देखा', '✓ seen by ' + seen.join(', ')) : ''].filter(Boolean).join(' · ');
+    var meta = ['#' + o.id, o.bills && o.status !== 'cancelled' ? '' : o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : L('बुकिंग नहीं मिली', 'No booking found'), o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', L('आया ', 'came ') + clockEn(o.created), o.by !== 'guest' ? L('जोड़ा: ', 'added by ') + nm(o.by) : '', seen.length && o.status !== 'served' ? L('✓ ' + seen.join(', ') + ' ने देखा', '✓ seen by ' + seen.join(', ')) : ''].filter(Boolean).join(' · ');
     var btns = '';
     if (!isCap()) btns = '';
     else if (mustAck(o)) btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">' + B('ठीक है, देख लिया ✓', 'Got it ✓') + '</button>';
@@ -543,7 +576,7 @@
       itemsHtml(o.items) +
       (o.note ? '<div class="note">' + (EN ? esc(o.note) : esc(o.noteHi || o.note) + (o.noteHi ? '<span class="en">' + esc(o.note) + '</span>' : '')) + '</div>' : '') +
       '<div class="total"><span>' + B('कुल ', 'Total') + '</span><span>' + rs(o.total) + '</span></div>' +
-      '<div class="meta">' + meta + '</div>' +
+      '<div class="meta">' + meta + '</div>' + (o.status !== 'cancelled' ? billLine(o) : '') +
       (isCap() ? '<div class="row">' + btns + (o.status !== 'cancelled' ? '<button class="btn ghost" data-act="edit" data-id="' + o.id + '">' + B('बदलें', 'Edit') + '</button>' : '') + '</div>' : '') + '</div>';
   }
   function oldBanner() {
@@ -602,7 +635,7 @@
   function noAnswer() { if (wentOld()) state.oldAt = state.okAt; else if (!state.old) return; if (state.old !== 'net') { state.old = 'net'; paintOrders(); } }
   // Nothing can be changed from an old list: the order may have been edited on another phone since.
   document.addEventListener('click', function (e) {
-    if (!state.old || !e.target.closest('[data-act],[data-captain],[data-add],[data-paid],[data-unpaid],[data-off],[data-pr],#pr-yes')) return;
+    if (!state.old || !e.target.closest('[data-act],[data-bill],[data-move],[data-captain],[data-add],[data-paid],[data-unpaid],[data-off],[data-pr],#pr-yes')) return;
     e.preventDefault(); e.stopPropagation();
     say(state.old === 'wait' ? L('एक सेकंड… नया देख रहे हैं', 'One second, updating…') : L('नेटवर्क नहीं', 'No network'));
   }, true);
@@ -620,7 +653,7 @@
     }).catch(function (e) { if (token) noAnswer(); fail(e); });
   }
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-act]'); if (!b) return;
+    var b = e.target.closest('[data-act]'); if (!b || e.target.closest('[data-bill]')) return;
     var id = +b.getAttribute('data-id'), act = b.getAttribute('data-act');
     if (act === 'edit') return openEditor(state.orders.find(function (o) { return o.id === id; }) || state.billOrders[id]);
     if (act === 'delete' && !window.confirm(L('ऑर्डर #' + id + ' हटाएं? यह कहीं नहीं दिखेगा।', 'Delete order #' + id + '? It will disappear from the app.'))) return;
@@ -650,7 +683,7 @@
       paintEditor(); $('#sheet').hidden = false;
     }).catch(fail);
   }
-  function closeEditor() { $('#sheet').hidden = true; ed = null; }
+  function closeEditor() { $('#sheet').hidden = true; ed = null; $('#panel').onclick = null; }
   $('#sheet').addEventListener('click', function (e) { if (e.target.id === 'sheet') closeEditor(); });
   function edTotal() { return ed.items.reduce(function (n, i) { return n + i.qty * i.price; }, 0); }
   function timeVal(ms) { var p = parts(ms); return (p.h < 10 ? '0' : '') + p.h + ':' + (p.m < 10 ? '0' : '') + p.m; }
@@ -735,20 +768,22 @@
     state.billOrders = {};
     var h = '';
     state.stays.forEach(function (s, idx) {
-      if (!s.orders.length && !s.current) return;
+      // The arriving guest's bill opens at 10 am, when orders start going on it
+      var today = parts(nowMs()).key, inToday = s.start === today && s.end > today && parts(nowMs()).h >= 10;
+      if (!s.orders.length && !s.current && !inToday) return;
       s.orders.forEach(function (o) { state.billOrders[o.id] = o; });
       var rows = s.orders.map(function (o) {
         return '<tr class="bx"' + (isCap() ? ' data-act="edit" data-id="' + o.id + '"' : '') + '><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(EN ? i.name : i.hi); }).join(', ') +
-          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div></td><td>' + rs(o.total) + '</td></tr>';
+          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div>' + (o.bills && isCap() ? '<button class="btn ghost small" data-bill="' + o.id + '" style="margin-top:6px">' + L('बिल बदलें', 'Change bill') + '</button>' : '') + '</td><td>' + rs(o.total) + '</td></tr>';
       }).join('');
-      var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current && nowMs() < Date.parse(s.end + 'T10:00:00+05:30') ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
-        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount < s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(s.total - s.paid.amount) + L(' बाकी', ' due') + '</div>' : '') + '</div></div>';
+      var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current && nowMs() < Date.parse(s.end + 'T10:00:00+05:30') ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : inToday && !s.current ? '<span class="tag">' + L('आज आएंगे', 'Arrives today') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
+        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount !== s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(Math.abs(s.total - s.paid.amount)) + (s.paid.amount < s.total ? L(' बाकी', ' due') : L(' ज़्यादा मिले', ' extra paid')) + '</div>' : '') + '</div></div>';
       var due = s.total - (s.paid ? s.paid.amount : 0);
       var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') +
         (due > 0 ? '<div class="row"><button class="btn ghost small" data-qr="' + idx + '" style="flex:1">📲 ' + L('QR दिखाएं · ', 'Show QR · ') + rs(due) + '</button></div>' : '') + (!isCap() ? '' :
         '<div class="row"><button class="btn ghost small" data-add="' + idx + '" style="flex:1">' + B('+ आइटम जोड़ें ', '+ Add item') + '</button>' +
         (s.total ? (s.paid ? '<button class="btn ghost small" data-unpaid="' + idx + '">' + L('पेमेंट हटाएं', 'Undo payment') + '</button>' : '<button class="btn ok small" data-paid="' + idx + '" style="flex:1">' + B('पैसे मिल गए ', 'Paid') + '</button>') : '') + '</div>');
-      h += s.current || idx < 1
+      h += s.current || inToday || idx < 1
         ? '<div class="card stay">' + head + body + '</div>'
         : '<details class="card stay"><summary>' + head + '</summary>' + body + '</details>';
     });

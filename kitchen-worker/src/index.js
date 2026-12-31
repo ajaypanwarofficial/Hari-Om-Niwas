@@ -16,6 +16,7 @@
 //   POST /api/subscribe | /api/unsubscribe | /api/test-push
 //   GET  /api/orders                  open orders + the last 36 hours
 //   POST /api/orders/:id/(ack|served|cancel|reopen|delete)   delete = only a cancelled order
+//   POST /api/orders/:id/move         { stayUid, from } put it on the other stay's bill (changeover days)
 //   POST /api/lang                    this phone's alert language (hi/en)
 //   PUT  /api/orders/:id              { items, serveAt, note } edit; total is worked out again
 //   POST /api/staff-order             { stayUid, items, serveAt, note, served } add to a stay
@@ -144,11 +145,24 @@ async function stayAt(env, ms) {
   // In-house from check-in day through checkout day (covers late checkouts).
   const here = (cal.bookings || []).filter((b) => isStay(b) && b.start <= day && day <= b.end);
   if (here.length < 2) return here[0] || null;
-  // Changeover day, same rule as the /stay gate: before noon it is the leaving guest's, after noon the arriving guest's.
-  const beforeNoon = ms < istAt(day, 12);
-  const pick = here.filter((b) => (beforeNoon ? b.start < day : b.end > day));
+  // Changeover day (Ajay, 31 Dec 2026): ordered before 10 am (checkout) = the leaving guest's bill, from 10 am = the arriving guest's.
+  // The odd one out is moved by hand (/api/orders/:id/move). The /stay gate keeps its own noon rule.
+  const leaving = ms < istAt(day, 10);
+  const pick = here.filter((b) => (leaving ? b.start < day : b.end > day));
   const list = pick.length ? pick : here;
   return list.reduce((a, b) => (b.start > a.start ? b : a));
+}
+
+// The stays an order could belong to: everyone in the house on the day it was placed. More than one only on a changeover day.
+async function billsFor(env, orders) {
+  const list = ((await calendar(env)).bookings || []).filter(isStay);
+  return orders.map((v) => {
+    const day = istDate(v.created);
+    const bills = list.filter((b) => b.start <= day && day <= b.end).map((b) => ({ uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end }));
+    if (v.stay && !bills.some((b) => b.uid === v.stay.uid)) bills.push(v.stay);
+    bills.sort((a, b) => (a.start < b.start ? -1 : 1));
+    return bills.length > 1 || (bills.length && !v.stay) ? { ...v, bills } : v;
+  });
 }
 
 // ---------- room-tag key (same key that unlocks Wi-Fi on /stay) ----------
@@ -417,13 +431,25 @@ async function staffRoute(req, env, ctx, url, who) {
   if (p === '/api/orders' && m === 'GET') {
     const r = (await env.DB.prepare("SELECT * FROM orders WHERE status != 'deleted' AND (status IN ('new','ack') OR created > ? OR served_at > ?) ORDER BY serve_at")
       .bind(now() - 36 * HOUR, now() - 36 * HOUR).all()).results;
-    return json(req, 200, { now: now(), captain, orders: r.map(view), off: await offList(env) });
+    return json(req, 200, { now: now(), captain, orders: await billsFor(env, r.map(view)), off: await offList(env) });
   }
 
-  let mm = p.match(/^\/api\/orders\/(\d+)(?:\/(ack|served|cancel|reopen|delete))?$/);
+  let mm = p.match(/^\/api\/orders\/(\d+)(?:\/(ack|served|cancel|reopen|delete|move))?$/);
   if (mm) {
     const id = +mm[1], act = mm[2], o = await getOrder(env, id);
     if (!o || o.status === 'deleted') return json(req, 404, { error: 'No such order.' });
+    if (act === 'move' && m === 'POST') {   // to the other stay's bill
+      const [v] = await billsFor(env, [view(o)]);
+      const to = (v.bills || []).find((b) => b.uid === body.stayUid);
+      if (!to) return json(req, 400, { error: 'यह ऑर्डर उस बिल में नहीं जा सकता — this order can\'t go on that bill.' });
+      // "from" is the bill the phone was showing: if another phone moved it meanwhile, say so
+      if ((body.from || null) !== (o.stay_uid || null)) return json(req, 409, { error: 'बिल अभी किसी और ने बदला है, फिर देखें — someone just changed this bill, look again.' });
+      const done = await env.DB.prepare('UPDATE orders SET stay_uid = ?, stay_src = ?, stay_start = ?, stay_end = ? WHERE id = ? AND stay_uid IS ?')
+        .bind(to.uid, to.src, to.start, to.end, id, o.stay_uid).run();
+      if (!done.meta.changes) return json(req, 409, { error: 'बिल अभी किसी और ने बदला है, फिर देखें — someone just changed this bill, look again.' });
+      if (to.uid !== o.stay_uid) await log(env, id, who, 'bill: ' + (o.stay_uid ? srcName(o.stay_src) + ' ' + o.stay_start + ' to ' + o.stay_end : 'none') + ' -> ' + to.src + ' ' + to.start + ' to ' + to.end);
+      return json(req, 200, (await billsFor(env, [view(await getOrder(env, id))]))[0]);
+    }
     if (act && m === 'POST') {
       const t = now();
       if (act === 'ack') {
@@ -446,7 +472,7 @@ async function staffRoute(req, env, ctx, url, who) {
         await env.DB.prepare("UPDATE orders SET status = 'ack', served_at = NULL, served_by = NULL, ack_by = COALESCE(ack_by, ?), ack_at = COALESCE(ack_at, ?), alerts = ? WHERE id = ?").bind(who, t, MAX_ALERTS, id).run();
       }
       await log(env, id, who, act);
-      return json(req, 200, view(await getOrder(env, id)));
+      return json(req, 200, (await billsFor(env, [view(await getOrder(env, id))]))[0]);
     }
     if (!act && m === 'PUT') {
       let items;
@@ -463,7 +489,7 @@ async function staffRoute(req, env, ctx, url, who) {
       await env.DB.prepare('UPDATE orders SET items = ?, total = ?, serve_at = ?, when_kind = ?, too_soon = ?, note = ?, note_hi = ?, reminded = ? WHERE id = ?')
         .bind(JSON.stringify(items), totalOf(items), serveAt, kind, moved ? 0 : o.too_soon, note, noteHi, moved ? 0 : o.reminded, id).run();
       await log(env, id, who, 'edited: ' + before + ' -> ' + items.map((i) => i.qty + '×' + i.name + '@' + i.price).join(', ') + (serveAt !== o.serve_at ? '; time ' + new Date(serveAt).toISOString() : ''));
-      return json(req, 200, view(await getOrder(env, id)));
+      return json(req, 200, (await billsFor(env, [view(await getOrder(env, id))]))[0]);
     }
     if (!act && m === 'GET') {
       const lg = (await env.DB.prepare('SELECT at, who, what FROM log WHERE order_id = ? ORDER BY at').bind(id).all()).results;
@@ -494,14 +520,14 @@ async function staffRoute(req, env, ctx, url, who) {
         JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null,
         JSON.stringify({ [who]: t }), served ? MAX_ALERTS : 0).first();
     await log(env, r.id, who, 'added by family: ' + items.map((i) => i.qty + ' × ' + i.name + ' @' + i.price).join(', '));
-    return json(req, 200, view(r));
+    return json(req, 200, (await billsFor(env, [view(r)]))[0]);
   }
 
   if (p === '/api/stays' && m === 'GET') {
     const cal = await calendar(env), today = istDate(now());
     const since = istDate(now() - 45 * 24 * HOUR);
-    const orders = (await env.DB.prepare("SELECT * FROM orders WHERE status NOT IN ('cancelled','deleted') AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
-      .bind(since, now() - 45 * 24 * HOUR).all()).results.map(view);
+    const orders = await billsFor(env, (await env.DB.prepare("SELECT * FROM orders WHERE status NOT IN ('cancelled','deleted') AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
+      .bind(since, now() - 45 * 24 * HOUR).all()).results.map(view));
     const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid').all()).results || []).map((x) => [x.stay_uid, x]));
     const map = new Map();
     for (const b of (cal.bookings || []).filter(isStay)) {
