@@ -1,7 +1,7 @@
 // Hari Om Niwas — calendar hub sync
 //
 // Fetches each OTA's iCal feed, merges them, and writes to docs/dashboard/:
-//   calendar.json          data for the dashboard
+//   calendar.json          data for the family app
 //   merged.ics             every booking from every platform
 //   feed-for-airbnb.ics    everything EXCEPT Airbnb's own bookings
 //   feed-for-booking.ics   everything EXCEPT Booking.com's own bookings
@@ -23,7 +23,8 @@
 //   6. Booking.com also trims the nights already passed from a stay in
 //      progress (an 18-20 Nov stay reads 19-20 on the 19th, under a new UID).
 //      If a stay from that platform keeps its checkout but its check-in moves
-//      up to today, the original check-in is kept.
+//      up to today, the original check-in is kept, and so is the original UID:
+//      the family app groups a guest's food bill by it.
 //   3. From Airbnb, only "Reserved" entries are used. Airbnb labels every
 //      other unavailable date "Airbnb (Not available)", including copies of
 //      other platforms' bookings it imported. Passing those on would send
@@ -37,6 +38,13 @@
 //   8. MMT sends one entry per night: back-to-back MMT nights are joined
 //      into one stay with a fixed UID. If two different MMT guests stay
 //      back-to-back, list the second guest's check-in in mmt-splits.json.
+//
+//   9. A platform that answers properly but with NO upcoming stays, when it had
+//      some a moment ago, is not believed at once: its last known stays are
+//      kept for a while (EMPTY_WAIT_H) and it shows as failing. Really
+//      cancelled stays reopen after that.
+//  10. If blocked-dates.json can't be read, the sync stops and nothing is
+//      written. Carrying on would reopen every night you blocked.
 //
 // Dates you want blocked everywhere (family, maintenance) go in
 // blocked-dates.json at the repo root. See that file for the format.
@@ -67,6 +75,9 @@ const BLOCKED_PATH = path.join(__dirname, '..', 'blocked-dates.json');
 const TRUSTED = new Set(['airbnb', 'manual']);
 // Raise this when the feed file layout changes, so the next sync rewrites the feeds even if no booking changed.
 const FEED_FORMAT = 6;
+// Rule 9: hours to keep a platform's stays after it suddenly lists none. One stay
+// vanishing is probably a real cancellation; several at once almost never are.
+const EMPTY_WAIT_H = (stays) => (stays > 1 ? 24 : 3);
 
 function addDays(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -136,16 +147,16 @@ function nightsOf(ev) {
 // "kind" is "direct" for a guest who booked with us directly; anything else
 // (or nothing) means closed. It only changes the dashboard's label: every
 // platform sees the same "Blocked — Hari Om Niwas" either way.
+// Rule 10: anything wrong in the file stops the sync.
 function readManualBlocks() {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(BLOCKED_PATH, 'utf8')); }
-  catch (e) { if (e.code !== 'ENOENT') console.warn('blocked-dates.json could not be read: ' + e.message); return []; }
-  if (!Array.isArray(raw)) { console.warn('blocked-dates.json must be a list'); return []; }
+  catch (e) { throw new Error('blocked-dates.json could not be read, so nothing was changed: ' + e.message); }
+  if (!Array.isArray(raw)) throw new Error('blocked-dates.json must be a list, so nothing was changed');
   const ok = /^\d{4}-\d{2}-\d{2}$/;
   return raw.flatMap((b, i) => {
     if (!b || !ok.test(b.from) || !ok.test(b.to) || b.to < b.from) {
-      console.warn(`blocked-dates.json entry ${i + 1} skipped: needs "from" and "to" as YYYY-MM-DD, with "to" not before "from"`);
-      return [];
+      throw new Error(`blocked-dates.json entry ${i + 1} is wrong, so nothing was changed: needs "from" and "to" as YYYY-MM-DD, with "to" not before "from"`);
     }
     const end = addDays(b.to, 1);
     return [{
@@ -278,17 +289,38 @@ async function main() {
   const prevBookings = (prev && Array.isArray(prev.bookings)) ? prev.bookings : [];
   const all = [];
   const status = [];
+  // Today in Jodhpur, not UTC: Booking.com drops a stay at midnight IST on
+  // checkout day, while UTC is still on the day before (5:30 behind).
+  const today = todayIST();
+  const nowISO = new Date().toISOString();
+  // When a platform started failing, so the daily check can mail about one that stays down.
+  const failingSince = (key) => {
+    const p = ((prev && prev.sources) || []).find((s) => s.key === key);
+    return (p && !p.ok && p.since) || nowISO;
+  };
 
   for (const feed of FEEDS) {
     const carried = prevBookings.filter((b) => b.source === feed.key);
     if (!feed.url) {
       all.push(...carried);
-      status.push({ name: feed.name, key: feed.key, ok: false, error: 'No URL configured (missing secret)', carriedForward: carried.length });
+      status.push({ name: feed.name, key: feed.key, ok: false, error: 'No URL configured (missing secret)', since: failingSince(feed.key), carriedForward: carried.length });
       continue;
     }
     try {
       const parsed = parseICS(await fetchText(feed.url), feed.key, feed.name);
       const events = feed.keep ? parsed.filter(feed.keep) : parsed;
+      // Rule 9: had upcoming stays, now none at all.
+      const upcoming = (b) => b.end.slice(0, 10) > today;
+      const had = carried.filter(upcoming).length;
+      const before = ((prev && prev.sources) || []).find((s) => s.key === feed.key);
+      if (had && !events.some(upcoming)) {
+        const since = (before && before.emptySince) || nowISO;
+        if (Date.now() - Date.parse(since) < EMPTY_WAIT_H(had) * 3600000) {
+          all.push(...carried);
+          status.push({ name: feed.name, key: feed.key, ok: false, error: 'Suddenly lists no bookings', since, emptySince: since, carriedForward: carried.length });
+          continue;
+        }
+      }
       for (const ev of events) fetchedNow.add(ev);
       all.push(...events);
       const entry = { name: feed.name, key: feed.key, ok: true, count: events.length };
@@ -297,13 +329,9 @@ async function main() {
     } catch (err) {
       // Keep the last known bookings so the other platforms stay blocked.
       all.push(...carried);
-      status.push({ name: feed.name, key: feed.key, ok: false, error: err.message, carriedForward: carried.length });
+      status.push({ name: feed.name, key: feed.key, ok: false, error: err.message, since: failingSince(feed.key), carriedForward: carried.length });
     }
   }
-
-  // Today in Jodhpur, not UTC: Booking.com drops a stay at midnight IST on
-  // checkout day, while UTC is still on the day before (5:30 behind).
-  const today = todayIST();
 
   // Join MMT's per-night entries into stays (rule 8).
   const manual = readManualBlocks();
@@ -320,11 +348,12 @@ async function main() {
   // a new UID. Same platform, same checkout, start moved up to today or
   // earlier = trimmed, not changed.
   for (const e of all) {
-    const p = prevBookings.find((b) => b.source === e.source && b.end === e.end && b.start < e.start);
+    const p = prevBookings.find((b) => b.source === e.source && b.end === e.end && b.start <= e.start);
     // A split you added (mmt-splits.json) is a new guest's check-in: keep it.
     if (p && e.start.slice(0, 10) <= today && !(e.source === 'ingo' && mmtSplits.has(e.start.slice(0, 10)))) {
       e.start = p.start;
       e.nights = p.nights;
+      e.uid = p.uid;
     }
   }
 

@@ -7,7 +7,7 @@ that is listed on Airbnb, Booking.com and MakeMyTrip/Goibibo:
 |---|---|---|
 | **Homepage** | [hariomniwas.in](https://hariomniwas.in) | Guests |
 | **Check-in form** | [hariomniwas.in/checkin](https://hariomniwas.in/checkin) | Guests, on arrival |
-| **Calendar dashboard** | [hariomniwas.in/dashboard](https://hariomniwas.in/dashboard) | Us only (needs the PIN) |
+| **Family app** (calendar, kitchen, laundry) | [hariomniwas.in/kitchen](https://hariomniwas.in/kitchen/) | Us only (needs the PIN) |
 
 It costs nothing to run: GitHub hosts the site and does the syncing, and a free
 Cloudflare Worker keeps the syncing on time. There is no server to look after.
@@ -30,8 +30,8 @@ one link back with everyone else's bookings in it.
  Booking.com ┼──► sync (every 15 min) ──► merge ─┼──► feed-for-booking.ics ──► Booking.com
  MMT/Goibibo ┤          ▲                        ├──► feed-for-mmt.ics     ──► MMT/Goibibo
  Agoda ──────┘          │                        ├──► feed-for-ag.ics      ──► Agoda
-                        │                        └──► calendar.json        ──► our dashboard
-         blocked-dates.json (dates we close ourselves, from the dashboard)
+                        │                        └──► calendar.json        ──► our app
+         blocked-dates.json (dates we close ourselves, from the app)
 ```
 
 Each platform gets a feed that **leaves out its own bookings**, so a platform
@@ -58,8 +58,8 @@ to watch for:
 - **A date can stay closed after a cancellation.** Platform A closes a date,
   B copies the closure from A, then A copies it back from B, so the date can
   stay closed after the guest cancels. The sign: a night is closed on a
-  platform, but our dashboard shows nothing on it.
-- **One booking can show two tags on our dashboard,** e.g. an MMT booking shown
+  platform, but our app shows nothing on it.
+- **One booking can show two tags on our app,** e.g. an MMT booking shown
   as both MMT and Booking, because Booking.com's link lists every date it has
   closed, including ones it copied from MMT. It's still one booking.
 
@@ -78,12 +78,12 @@ When a guest books on Booking.com:
 2. **Our sync notices.** A Cloudflare Worker starts the sync every 15 minutes,
    so this takes up to 15 minutes.
 3. **The sync saves the new calendar** to this repository. It takes about 15 seconds.
-4. **GitHub Pages publishes it.** It takes about a minute. The dashboard and the
+4. **GitHub Pages publishes it.** It takes about a minute. The app and the
    three feeds are now up to date.
 5. **Airbnb and MMT read their feed** on their own schedule, which we don't
    control. It's often within an hour.
 
-Our dashboard should show a new booking about **30–45 minutes** after it's made.
+Our app should show a new booking about **30–45 minutes** after it's made.
 
 **Why Cloudflare is needed:** GitHub can run the sync on a 15-minute schedule
 itself, but on the free plan it treats scheduled runs as low priority. In
@@ -96,66 +96,39 @@ backup.
 
 ## Everyday use
 
-### Reading the dashboard
+### Reading the calendar
 
-Open [hariomniwas.in/dashboard](https://hariomniwas.in/dashboard) and enter the
-PIN.
+Open the family app → **Calendar**. It shows every stay in its platform's colour,
+free nights, holidays and long weekends. A red note appears when the sync is late
+or a platform's link couldn't be read; that platform's last known bookings are
+kept, so nothing gets unblocked by accident.
 
-- **"Remember this device"** is ticked by default. On your own phone, leave it
-  ticked and the browser remembers the PIN. On someone else's browser, untick
-  it: the dashboard then locks after 10 minutes without use, and forgets the PIN
-  when the tab is closed.
-- **Coloured tags** on a day mean that night is taken. Pink = Airbnb, dark blue =
-  Booking.com, orange = MMT/Goibibo, olive = a direct booking, dark brown =
-  closed by us.
-- **Today** has a terracotta outline around the whole day and a ring around
-  the date.
-- **Shaded days** are part of a long weekend (3+ days of weekends and public
-  holidays in a row). Holiday names appear in small red text.
-- **"Upcoming bookings"** lists every stay from today onwards.
-- **Past stays** stay on the calendar grid, so you can page back through the
-  months to see what happened while you were away.
-- **The line under the title** says when the sync last checked the platforms.
-  - `Checked 24 Sept, 3:15 pm` means all is well.
-  - `— no check for 2 hours` means the Cloudflare timer has stopped. See
-    [Troubleshooting](#troubleshooting).
-  - `— last run failure` means the sync itself failed. See Troubleshooting.
-- **Red text under the calendar** such as `Booking.com feed failed` means one
-  platform's link couldn't be read. That platform's last known bookings are kept,
-  so nothing gets unblocked by accident.
+The old dashboard page was retired on 31 Dec 2026 and its address opens the app.
+**The other files in `docs/dashboard/` must stay there:** the platforms, the app
+and the in-room guide all read them.
 
 ### Direct bookings and closing dates yourself
 
-Use **Block dates** on the dashboard:
+Family app → Calendar → **+ Booking or block dates**. Nights that are already
+taken are struck through and can't be chosen, and the Worker checks again before
+saving. The platforms see "Blocked" and close those nights when they next read
+our link, usually within the hour. To move or reopen dates, tap the stay →
+**Change or cancel**.
 
-1. Enter the **check-in** and **check-out** dates, the same way a guest would.
-2. Choose **Direct booking** (a guest who booked with us) or **Closed** (family,
-   repairs). This only changes our dashboard's label. The platforms see
-   "Blocked" either way.
-3. Add a short note if you like, e.g. "2 guests, via Instagram". The platforms
-   never see it, but it's saved in this public repository, so leave out phone
-   numbers and full names.
-4. Tap **Block these nights**. The dashboard shows it in about 2 minutes.
-   Airbnb, Booking.com and MMT close those nights when they next read our link,
-   usually within the hour.
-
-To reopen the dates, tap **Remove** next to the entry under "Upcoming bookings",
-then tap again to confirm.
-
-**Use the dashboard, not a platform, to close dates.** Dates closed on a
-platform show on our dashboard as that platform's booking, not as ours, and
+**Use the app, not a platform, to close dates.** Dates closed on a
+platform show on our app as that platform's booking, not as ours, and
 our link never passes on a date closed only on Airbnb (it shares only real
 guest reservations). If you had closed dates on a platform before, block them on
-the dashboard, then reopen them on that platform, as was done for 2–3 Oct 2026.
+the app, then reopen them on that platform, as was done for 2–3 Oct 2026.
 
-**For a booking made today for tonight,** block it on the dashboard *and* close
+**For a booking made today for tonight,** block it on the app *and* close
 it on each platform yourself. The platforms read our link on their own
 schedule, so they may take an hour or more. Once the platforms have read our
 link, you can reopen it on each platform. Leaving it closed there is harmless,
 though: the sync ignores a platform's block when our own block already covers
 those nights.
 
-**Without the dashboard,** you can edit `blocked-dates.json` in this repository
+**Without the app,** you can edit `blocked-dates.json` in this repository
 directly (on GitHub, open the file, click the pencil icon, then **Commit
 changes**):
 
@@ -167,12 +140,12 @@ changes**):
 
 - `from` and `to` are the **first and last night** that are closed, both
   included. The example closes the nights of the 24th, 25th and 26th, and a new
-  guest can check in on the 27th. (The dashboard's form works this out from the
+  guest can check in on the 27th. (The app works this out from the
   check-out date for you.)
 - `kind` is `"direct"` for a direct booking or `"closed"` for anything else.
 - One line per date range, with a comma between lines. An empty list is `[]`.
 - A change made this way takes effect at the next sync, within 15 minutes.
-- If a line is mistyped, only that line is skipped. The sync log on GitHub says
+- If a line is mistyped, the sync stops and changes nothing until it's fixed. The sync log on GitHub says
   which one.
 
 ### Guest check-in
@@ -192,7 +165,7 @@ edit the form in Tally. The page picks up the change by itself.
 │   ├── checkin/index.html        The check-in page (shows the Tally form)
 │   ├── CNAME                     Tells GitHub Pages our domain name
 │   └── dashboard/
-│       ├── index.html            The calendar dashboard
+│       ├── index.html            Only opens the family app
 │       ├── holidays.json         Rajasthan public holidays (edited by hand)
 │       ├── calendar.json         ┐ (also our booking history)
 │       ├── merged.ics            │ Written by the sync. Don't edit by hand;
@@ -201,7 +174,7 @@ edit the form in Tally. The page picks up the change by itself.
 ├── blocked-dates.json            Dates we close ourselves (see above)
 ├── cloudflare-worker/
 │   ├── sync-timer.js             Starts the sync every 15 minutes; checks the
-│   │                             dashboard PIN and saves blocked dates
+│   │                             booking PIN and saves blocked dates
 │   └── wrangler.toml             Settings for deploying it from a computer
 └── .github/workflows/
     ├── sync-calendar.yml         Runs scripts/sync.js on GitHub's servers
@@ -269,7 +242,7 @@ account.
 ### The Cloudflare Worker (sync-timer.js)
 
 The Worker has two jobs. It starts the sync every 15 minutes, and it's what the
-dashboard talks to: it checks the PIN and saves blocked dates. Setup takes about
+family app talks to: it checks the PIN and saves blocked dates. Setup takes about
 10 minutes, once, on Cloudflare's free plan.
 
 1. **Make a GitHub token** the Worker can use. GitHub (your profile) → Settings
@@ -285,17 +258,18 @@ dashboard talks to: it checks the PIN and saves blocked dates. Setup takes about
    Worker. Name it `hon-sync-timer` → Deploy → Edit code. Replace everything
    with the contents of `cloudflare-worker/sync-timer.js`, then Deploy. Its
    `workers.dev` address must be switched on (Settings → Domains & Routes), since
-   that's the address the dashboard calls.
+   that's the address the app calls.
 3. **Give it the token and the PIN.** The Worker → Settings → Variables and
    Secrets → Add, twice:
    - Type: *Secret*, Name: `GITHUB_TOKEN`, Value: the token.
-   - Type: *Secret*, Name: `DASHBOARD_PIN`, Value: the dashboard PIN.
+   - Type: *Secret*, Name: `DASHBOARD_PIN`, Value: the booking PIN.
 4. **Set the timer.** The Worker → Settings → Trigger Events → Add → Cron
    Triggers → `*/15 * * * *`, which means every 15 minutes.
-5. **Tell the dashboard where the Worker is.** The Worker's address is shown on
-   its overview page, e.g. `https://hon-sync-timer.yourname.workers.dev`. Put it
-   in the `WORKER_URL` line near the top of the script in
-   `docs/dashboard/index.html`.
+5. **Tell the app where the Worker is.** The Worker's address is shown on its
+   overview page. Put it in the `HELPER` line near the top of
+   `docs/kitchen/cal.js`.
+6. **Connect the database** that counts wrong PINs: Settings → Bindings → D1 →
+   name `DB`, database `hon-kitchen`. (`wrangler deploy` does this by itself.)
 
 **To check it works:** after 15–20 minutes, GitHub's Actions tab should show
 "Sync OTA Calendars" runs marked `workflow_dispatch`, one every 15 minutes.
@@ -317,7 +291,7 @@ newer). A secret is set with `npx wrangler secret put DASHBOARD_PIN`.
 Actions. It's switched off in practice because Pages is set to "Deploy from a
 branch", and it should stay that way. GitHub doesn't let one workflow's commits
 start another workflow. If Pages were switched to "GitHub Actions", the sync's
-commits would never be published and the dashboard would stop updating. It's
+commits would never be published and the app would stop updating. It's
 harmless as it is. It runs when someone edits `docs/`, and the branch deploy
 publishes the site either way.
 
@@ -327,15 +301,17 @@ publishes the site either way.
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| Dashboard says `no check for 1 hour` or more | The Cloudflare timer stopped, usually because the token expired | Cloudflare → the Worker → Logs shows the error. Make a new token and replace the `GITHUB_TOKEN` secret. |
-| Dashboard says `last run failure` | The sync failed | GitHub → Actions → the latest "Sync OTA Calendars" run → open it to read the error. |
+| The app says `no check for 1 hour` or more | The Cloudflare timer stopped, usually because the token expired | Cloudflare → the Worker → Logs shows the error. Make a new token and replace the `GITHUB_TOKEN` secret. |
+| The app says `last run failure` | The sync failed | GitHub → Actions → the latest "Sync OTA Calendars" run → open it to read the error. |
 | Red text: `Booking.com feed failed (HTTP 404)` | That platform's link changed or was reset | Copy the new export link from the platform and update the matching secret. |
 | Red text: `No URL configured (missing secret)` | A secret is missing or misspelled | Check the secret names match exactly (step 2 of setup). |
-| A booking shows on a platform but not on the dashboard | The platform hasn't updated its link yet, or it's within the 15-minute window | Wait 30–45 minutes. To check right away: Actions → "Sync OTA Calendars" → Run workflow. |
+| A booking shows on a platform but not on the app | The platform hasn't updated its link yet, or it's within the 15-minute window | Wait 30–45 minutes. To check right away: Actions → "Sync OTA Calendars" → Run workflow. |
 | A platform says "Incorrect link" when importing our link | MMT (and possibly others) rejects a link whose address contains another platform's name: "ingo", "google", "booking", "airbnb" or "agoda" | Use the link exactly as listed in step 6 of setup. Never rename a feed to include one of those words. |
-| A night is closed on a platform, but the dashboard shows nothing | A copied closure is stuck between two platforms that import each other directly | Reopen it on that platform. If it keeps happening, remove the direct links (see "How the platforms are actually connected"). |
+| A night is closed on a platform, but the app shows nothing | A copied closure is stuck between two platforms that import each other directly | Reopen it on that platform. If it keeps happening, remove the direct links (see "How the platforms are actually connected"). |
 | One booking shows two platform tags | Booking.com's link repeats bookings it copied from MMT | Harmless. Removing the direct links stops it. |
-| The dashboard asks for the code again | The PIN was changed, or "Remember this device" was unticked | Enter the current PIN. |
+| `Suddenly lists no bookings` | A platform's link answered, but empty | Check that platform. Its last bookings are kept for 24 hours (3 hours if it was only one), then they reopen. |
+| `Too many wrong PINs` | 8 wrong tries from one connection, or 30 from everywhere | Wait 15 minutes. |
+| The app asks for the booking PIN again | The PIN was changed | Enter the current PIN. |
 | "Could not save" when blocking dates | The Worker couldn't reach GitHub, usually because the token expired or is missing the Contents permission | Cloudflare → the Worker → Logs shows the error. Fix the token as in step 1. |
 | A change to a page doesn't show | Browser cache | Hard refresh: Cmd+Shift+R (Mac) or Ctrl+Shift+R (Windows). On a phone, close and reopen the tab. |
 
@@ -344,9 +320,9 @@ publishes the site either way.
 ## Things to know
 
 - **The PIN is kept by the Cloudflare Worker, not in this public code.** The
-  Worker checks it when the dashboard is opened and on every block or unblock,
-  and answers a wrong PIN slowly so it can't be guessed quickly. Don't write
-  the PIN in this repository. The files behind the dashboard (`calendar.json`,
+  Worker checks it on every booking, block and change, and stops all tries for
+  up to 15 minutes after 8 wrong ones. Don't write
+  the PIN in this repository. The files behind the app (`calendar.json`,
   the feeds, `blocked-dates.json`) can still be opened by anyone who knows their
   address. They contain dates, platform names and our own short notes, never
   guest details from the platforms.

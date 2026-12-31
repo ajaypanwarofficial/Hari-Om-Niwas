@@ -1,6 +1,8 @@
-// Hari Om Niwas — sync timer and dashboard helper
+// Hari Om Niwas — sync timer and booking helper
 //
-// This Worker does two jobs.
+// The old dashboard page is gone (31 Dec 2026); its work is in the family app's
+// Calendar (docs/kitchen/cal.js), which sends its requests here. "Dashboard"
+// below means that. This Worker does these jobs.
 //
 // 1. Timer. GitHub runs the sync workflow's own 15-minute schedule whenever
 //    it has spare capacity, which in practice means every 2-5 hours. A run
@@ -29,12 +31,15 @@
 //    The request body is never logged here: it carries guest details.
 //
 //    The PIN lives only in this Worker's secrets, never in the public code.
-//    Every request must carry it, and a wrong PIN is answered slowly so it
-//    can't be guessed quickly.
+//    Every request must carry it. Tries are counted in the kitchen app's D1
+//    database (binding DB, table kv, keys "dl:..."): 8 wrong ones from one
+//    connection, or 30 from everywhere, stop all tries for up to 15 minutes.
 //
-// Deploy (no local tooling needed):
-// 1. Cloudflare dashboard -> Workers & Pages -> hon-sync-timer -> Edit code
-//    -> replace everything with this file -> Deploy.
+// 4. Unseen food orders. hon-kitchen calls Internal.orderAlert (a service
+//    binding, not reachable from the internet); it goes to Apps Script as a mail.
+//
+// Deploy: `npx -y wrangler deploy` in this folder. Deploy this Worker before
+// hon-kitchen, which is bound to its Internal entrypoint.
 // 2. Settings -> Variables and Secrets. Two secrets are needed:
 //      GITHUB_TOKEN   a GitHub fine-grained personal access token with access
 //                     to ONLY the Hari-Om-Niwas repo, and two permissions:
@@ -46,10 +51,15 @@
 //      BOOKING_SECRET   the same value as Script Property BOOKING_SECRET
 // 3. Settings -> Trigger Events -> Cron Triggers -> "*/15 * * * *".
 
+import { WorkerEntrypoint } from 'cloudflare:workers';
+
 const OWNER = 'ajaypanwarofficial';
 const REPO = 'Hari-Om-Niwas';
 const WORKFLOW_FILE = 'sync-calendar.yml';
 const BLOCKED_FILE = 'blocked-dates.json';
+const CALENDAR_FILE = 'docs/dashboard/calendar.json';
+const PLATFORM = { airbnb: 'Airbnb', booking: 'Booking.com', ingo: 'MMT / Goibibo', agoda: 'Agoda' };
+const TRIES_ONE = 8, TRIES_ALL = 30, TRY_WINDOW_MS = 15 * 60000;
 const ALLOWED_ORIGIN = 'https://hariomniwas.in';
 const MAX_NIGHTS = 90;
 const MAX_NOTE = 60;
@@ -102,6 +112,25 @@ async function readBlocked(env) {
   return { list, sha: file.sha };
 }
 
+// Stays sold on the platforms, from the merged calendar as it stands on GitHub
+// (the public copy can be a few minutes older). Our own blocks are left out:
+// blocked-dates.json has those, and is newer. Throws if it can't be read, so
+// nothing is ever saved without this check.
+async function platformStays(env) {
+  const res = await fetch(
+    `https://api.github.com/repos/${OWNER}/${REPO}/contents/${CALENDAR_FILE}?ref=main`,
+    { headers: { ...GITHUB_HEADERS(env), Accept: 'application/vnd.github.raw+json' } }
+  );
+  if (!res.ok) throw new Error(`Reading ${CALENDAR_FILE} failed: ${res.status}`);
+  const cal = await res.json();
+  if (!cal || !Array.isArray(cal.bookings)) throw new Error(`${CALENDAR_FILE} has no bookings list`);
+  return cal.bookings.filter((b) => b && b.source !== 'manual')
+    .map((b) => ({ name: PLATFORM[b.source] || 'Another platform', start: String(b.start).slice(0, 10), end: String(b.end).slice(0, 10) }));
+}
+// from and to are the first and last night; a stay's end is its checkout day, which is free to book.
+const soldOn = (stays, from, to) => stays.find((b) => b.start <= to && from < b.end) || null;
+const soldText = (b) => `Already booked on ${b.name}: ${short(b.start)} to ${short(b.end)}. Nothing was saved.`;
+
 async function writeBlocked(env, list, sha, message) {
   // One entry per line, the same layout as the README example, so the file stays easy to edit by hand.
   const text = list.length ? '[\n' + list.map((b) => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n' : '[]\n';
@@ -143,6 +172,30 @@ function samePin(a, b) {
   let diff = a.length ^ b.length;
   for (let i = 0; i < b.length; i++) diff |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+// Counts a PIN try BEFORE looking at it, so many guesses sent at once can't slip past.
+// Returns { ok } or { locked }. A right PIN gives its try back.
+// If the database can't answer, the PIN alone decides: a booking must not fail for that.
+async function checkPin(request, env) {
+  const good = samePin(request.headers.get('X-Pin'), env.DASHBOARD_PIN);
+  if (!env.DB) return { ok: good };
+  const slot = Math.floor(Date.now() / TRY_WINDOW_MS);
+  // One home connection's IPv6 addresses all share the first four groups.
+  const ip = request.headers.get('CF-Connecting-IP') || 'none';
+  const keys = [`dl:${ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip}:${slot}`, `dl:all:${slot}`];
+  const limits = [TRIES_ONE, TRIES_ALL];
+  try {
+    const seen = (await env.DB.prepare('SELECT k, CAST(v AS INTEGER) AS n FROM kv WHERE k IN (?, ?)').bind(...keys).all()).results || [];
+    if (keys.some((k, i) => ((seen.find((x) => x.k === k) || {}).n || 0) >= limits[i])) return { locked: true };
+    const put = env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1 RETURNING CAST(v AS INTEGER) AS n");
+    const now = (await env.DB.batch(keys.map((k) => put.bind(k)))).map((x) => x.results[0].n);
+    if (now.some((n, i) => n > limits[i])) return { locked: true };
+    if (good) await env.DB.batch(keys.map((k) => env.DB.prepare('UPDATE kv SET v = MAX(0, CAST(v AS INTEGER) - 1) WHERE k = ?').bind(k)));
+    // Tidy up: counters from earlier 15-minute slots.
+    else if (now[1] === 1) await env.DB.prepare("DELETE FROM kv WHERE k LIKE 'dl:%' AND k NOT LIKE ?").bind('%:' + slot).run();
+  } catch (err) { console.error('PIN counter: ' + err); }
+  return { ok: good };
 }
 
 function reply(status, body) {
@@ -187,7 +240,9 @@ async function handle(request, env) {
     return new Response('Not found', { status: 404 });
   }
 
-  if (!samePin(request.headers.get('X-Pin'), env.DASHBOARD_PIN)) {
+  const pin = await checkPin(request, env);
+  if (pin.locked) return reply(429, { error: 'बहुत बार गलत PIN, 15 मिनट बाद कोशिश करें · Too many wrong PINs. Try again in 15 minutes.' });
+  if (!pin.ok) {
     await new Promise((r) => setTimeout(r, 2000));
     return reply(401, { error: 'Wrong code.' });
   }
@@ -210,14 +265,18 @@ async function handle(request, env) {
     if (note) entry.note = note;
     const label = kind === 'direct' ? 'direct booking' : 'closed';
     // Checked against the saved list itself: the public calendar is minutes behind, so two people could otherwise take the same nights.
-    let hit = null;
+    // Platform stays are checked here too, so no screen can book over one.
+    const stays = await platformStays(env);
+    let hit = null, sold = null;
     const saved = await changeBlocked(env, (list) => {
-      hit = null;
+      hit = sold = null;
       if (list.some((b) => b && b.from === from && b.to === to)) return null;
       hit = list.find((b) => b && b.from <= to && from <= b.to) || null;
-      return hit ? null : [...list, entry].sort((a, b) => (a.from < b.from ? -1 : 1));
+      sold = soldOn(stays, from, to);
+      return hit || sold ? null : [...list, entry].sort((a, b) => (a.from < b.from ? -1 : 1));
     }, `Block ${short(from)}–${short(to)} (${label}) from dashboard`);
     if (hit) return reply(409, { error: `Those nights overlap another block (nights ${short(hit.from)}–${short(hit.to)}).` });
+    if (sold) return reply(409, { error: soldText(sold) });
     // Exactly these dates were already blocked: fine for a retry, and the app needs to know when it wasn't one.
     if (!saved) { await startSync(env); return reply(200, { ok: true, already: true }); }
   } else {
@@ -344,6 +403,8 @@ async function manage(body, env) {
     if (!list.some(sameBlock)) return reply(404, { error: 'That block is already gone. Refresh the page.' });
     const hit = list.find((x) => x && !sameBlock(x) && x.from <= b.newTo && b.newFrom <= x.to);
     if (hit) return reply(409, { error: `Those nights overlap another block (${short(hit.from)}–${short(hit.to)}).` });
+    const sold = soldOn(await platformStays(env), b.newFrom, b.newTo);
+    if (sold) return reply(409, { error: soldText(sold) });
     let data = { ok: true };
     if (typeof b.ref === 'string' && b.ref.trim()) {
       const res = await relayScript(env, { route: 'manage-dates', ref: b.ref.trim().slice(0, 40), checkIn: b.newFrom, checkOut: addDays(b.newTo, 1), wasIn: b.from, wasOut: addDays(b.to, 1) });
@@ -396,6 +457,16 @@ async function relayScript(env, payload) {
   if (!data) return reply(502, { error: 'The booking sheet gave an unexpected answer (HTTP ' + res.status + ').' });
   if (!data.ok) return reply(422, { error: data.error || 'Not saved.' });
   return reply(200, data);
+}
+
+// Only another of our Workers can call this (service binding with entrypoint "Internal").
+export class Internal extends WorkerEntrypoint {
+  // o: { id, items, serve, note }. True once Apps Script says the mail went.
+  async orderAlert(o) {
+    const cut = (v, n) => String(v == null ? '' : v).slice(0, n);
+    const res = await relayScript(this.env, { route: 'order-alert', id: Number(o && o.id) || 0, items: cut(o && o.items, 1000), serve: cut(o && o.serve, 60), note: cut(o && o.note, 400) });
+    return res.ok;
+  }
 }
 
 export default {

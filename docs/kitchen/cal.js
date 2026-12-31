@@ -1,9 +1,9 @@
 // Hari Om Niwas app — the Calendar section.
 //
-// Everyone signed in sees it: dates, platform and nights only (the same public file the dashboard reads).
-// Booking, blocking and managing dates go to the dashboard helper (cloudflare-worker/sync-timer.js), which
-// asks for the dashboard PIN every time. The app's own PIN is shared by the family, so it does not open
-// guest details. The dashboard PIN is typed once per phone and kept under the dashboard's own key.
+// Everyone signed in sees it: dates, platform and nights only (a public file the sync writes).
+// Booking, blocking and managing dates go to the booking helper (cloudflare-worker/sync-timer.js), which
+// asks for the booking PIN every time (the old dashboard's PIN: same secret, DASHBOARD_PIN). The app's own PIN
+// is shared by the family, so it does not open guest details. The booking PIN is typed once per phone.
 window.HonCalendar = function (x) {
   'use strict';
   var $ = x.$, esc = x.esc, rs = x.rs, L = x.L, B = x.B, say = x.say;
@@ -67,6 +67,7 @@ window.HonCalendar = function (x) {
       if (!j || !Array.isArray(j.bookings)) throw new Error('bad calendar');
       j.bookings.forEach(function (b) { b.start = String(b.start).slice(0, 10); b.end = String(b.end).slice(0, 10); });
       data = j; loadErr = false; settle();
+      if (pk) { pkDraw(); if (mode === 'form') formSum(); }   // a night just sold elsewhere switches off in an open form too
     });
   }
   function load() {
@@ -217,8 +218,8 @@ window.HonCalendar = function (x) {
   // ---------- the sheet ----------
   // Its own sheet, not the order editor's: a new order arriving must never wipe a half-typed booking.
   var sheet = $('#cal-sheet'), panel = $('#cal-panel'), mode = null, busy = false;
-  function show(m, h) { mode = m; panel.innerHTML = h; sheet.hidden = !x.open(); panel.scrollTop = 0; }
-  function close() { mode = null; mg = null; last = null; unsaved = false; sheet.hidden = true; panel.innerHTML = ''; }
+  function show(m, h) { mode = m; if (m !== 'form' && m !== 'manage') pk = null; panel.innerHTML = h; sheet.hidden = !x.open(); panel.scrollTop = 0; }
+  function close() { mode = null; mg = null; pk = null; last = null; unsaved = false; sheet.hidden = true; panel.innerHTML = ''; }
   function closeBtn() { return '<div class="row"><button class="btn ghost" data-x="close" style="flex:1">' + L('बंद', 'Close') + '</button></div>'; }
   function sub(b) { return '<div class="meta" style="margin:0 0 6px;font-size:16px">' + dow(b.start) + ' ' + dm(b.start) + ' → ' + dow(b.end) + ' ' + dm(b.end) + ' · ' + nightsTxt(diff(b.start, b.end)) + '</div>'; }
 
@@ -234,7 +235,7 @@ window.HonCalendar = function (x) {
     mg = { b: b };
   }
 
-  // ---------- dashboard helper calls ----------
+  // ---------- booking helper calls ----------
   var KEY = 'hon_pin';
   function pin() { try { return localStorage.getItem(KEY) || sessionStorage.getItem(KEY); } catch (e) { return null; } }
   function forget() { try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {} }
@@ -251,13 +252,13 @@ window.HonCalendar = function (x) {
         });
       });
   }
-  // Runs `then` once this phone holds the dashboard PIN; asks for it the first time.
+  // Runs `then` once this phone holds the booking PIN; asks for it the first time.
   var afterPin = null;
   function withPin(then) {
     if (pin()) return then();
     afterPin = then;
-    show('pin', '<h3>' + B('डैशबोर्ड का PIN', 'Dashboard PIN') + '</h3><div class="meta">' + L('बुकिंग में मेहमान की जानकारी होती है, इसलिए अलग PIN है। इस फ़ोन पर बस एक बार डालना है।', 'Bookings hold guest details, so they use the dashboard\'s PIN, not the app\'s. You only type it once on this phone.') + '</div>' +
-      '<input class="inp pin" id="c-pin" type="password" autocomplete="off" style="margin-top:12px" aria-label="' + L('डैशबोर्ड का PIN', 'Dashboard PIN') + '"><div class="err" id="c-msg" role="alert"></div>' +
+    show('pin', '<h3>' + B('बुकिंग का PIN', 'Booking PIN') + '</h3><div class="meta">' + L('बुकिंग में मेहमान की जानकारी होती है, इसलिए अलग PIN है (पुराने डैशबोर्ड वाला)। इस फ़ोन पर बस एक बार डालना है।', 'Bookings hold guest details, so they have their own PIN (the old dashboard one), not the app\'s. You only type it once on this phone.') + '</div>' +
+      '<input class="inp pin" id="c-pin" type="password" autocomplete="off" style="margin-top:12px" aria-label="' + L('बुकिंग का PIN', 'Booking PIN') + '"><div class="err" id="c-msg" role="alert"></div>' +
       '<div class="row"><button class="btn" data-x="pin">' + B('आगे', 'Continue') + '</button><button class="btn ghost" data-x="close">' + L('बंद', 'Close') + '</button></div>');
     $('#c-pin').focus();
   }
@@ -275,7 +276,7 @@ window.HonCalendar = function (x) {
   }
 
   // ---------- Form C (foreign guests, due within 24 hours of arrival) ----------
-  // Names come from the private Guest Records sheet, so only Ajay and the HON phone see this, with the dashboard PIN.
+  // Names come from the private Guest Records sheet, so only Ajay and the HON phone see this, with the booking PIN.
   var fc = { stays: null, at: 0, err: '', busy: false };
   function fcDue() {
     var out = [];
@@ -323,6 +324,69 @@ window.HonCalendar = function (x) {
     }).catch(function (e) { if (ep !== epoch) return; lock(false); if (e.status === 401) return needPin(msg); msg.textContent = e.message; });
   }
 
+  // ---------- choosing dates ----------
+  // Our own month instead of the phone's date box, which can't switch off nights that are already taken.
+  // The chosen dates sit in two hidden inputs, so the forms read them like any other field.
+  var pk = null;   // { a, b: ids of the check-in and check-out inputs; step: 'in', 'out' or ''; ym; min; skip: the block being moved; locked }
+  function pickHtml(a, b, from, out) {
+    return '<div class="two"><div><label class="f" for="pk-in">' + L('आना', 'Check-in') + '</label><button type="button" class="inp cpick" id="pk-in" data-pk="in"></button></div>' +
+      '<div><label class="f" for="pk-out">' + L('जाना', 'Check-out') + '</label><button type="button" class="inp cpick" id="pk-out" data-pk="out"></button></div></div>' +
+      '<input type="hidden" id="' + a + '" value="' + esc(from || '') + '"><input type="hidden" id="' + b + '" value="' + esc(out || '') + '"><div id="c-grid"></div>';
+  }
+  function pkSkip() { return pk.skip || tried; }
+  // Check-in: that night must be free. Check-out: every night up to it must be free, so the day the next guest arrives is fine.
+  function pkCan(k) {
+    if (pk.step === 'in') return k >= pk.min && !clash(k, add(k, 1), pkSkip());
+    var i = v(pk.a); return !!i && k > i && k > x.today() && !clash(i, k, pkSkip());
+  }
+  function pkDraw() {
+    var box = pk && $('#c-grid', panel); if (!box) return;
+    var i = v(pk.a), o = v(pk.b), sel = { 'in': i, out: o };
+    ['in', 'out'].forEach(function (z) {
+      var t = $('#pk-' + z, panel), off = pk.locked || (z === 'out' && !i);
+      t.textContent = sel[z] ? dow(sel[z]) + ' ' + dm(sel[z]) : L('तारीख चुनें', 'Choose');
+      t.setAttribute('aria-expanded', pk.step === z ? 'true' : 'false');
+      t.disabled = off; if (off) t.setAttribute('data-off', ''); else t.removeAttribute('data-off');
+    });
+    if (!pk.step || pk.locked) { box.innerHTML = ''; return; }
+    var p = pk.ym.split('-'), first = pk.ym + '-01', start = add(first, -D(first).getUTCDay()), h = '';
+    for (var n = 0; n < 42; n++) {
+      var k = add(start, n);
+      if (n % 7 === 0 && n && k.slice(0, 7) > pk.ym) break;
+      if (k.slice(0, 7) !== pk.ym) { h += '<span></span>'; continue; }
+      var can = pkCan(k), took = k >= x.today() && !!clash(k, add(k, 1), pkSkip());
+      var cls = k === i || k === o ? ' end' : i && o && k > i && k < o ? ' mid' : '';
+      h += '<button type="button" class="pday' + cls + (took && !can ? ' took' : '') + '" data-pd="' + k + '"' + (can ? '' : ' disabled data-off') +
+        ' aria-label="' + dm(k) + (took ? ', ' + L('बुक है', 'booked') : '') + (k === i ? ', ' + L('आना', 'check-in') : k === o ? ', ' + L('जाना', 'check-out') : '') + '">' + D(k).getUTCDate() + '</button>';
+    }
+    var back = pk.ym > pk.min.slice(0, 7);
+    box.innerHTML = '<div class="card ccard pcard"><div class="chead"><button type="button" data-pm="-1" aria-label="' + L('पिछला महीना', 'Previous month') + '"' + (back ? '' : ' disabled data-off') + '>‹</button><b>' + (x.en() ? MON_EN : MON_HI)[+p[1] - 1] + ' ' + p[0] +
+      '</b><button type="button" data-pm="1" aria-label="' + L('अगला महीना', 'Next month') + '">›</button></div><div class="meta" style="text-align:center;margin:0 0 4px">' +
+      (pk.step === 'in' ? L('आने की तारीख चुनें', 'Choose the check-in date') : L('जाने की तारीख चुनें', 'Choose the check-out date')) + '</div><div class="cdow">' + (x.en() ? DOW_EN : DOW_HI).map(function (d) { return '<span>' + d + '</span>'; }).join('') +
+      '</div><div class="pgrid">' + h + '</div><div class="meta" style="margin:6px 6px 0"><s>15</s> ' + L('= पहले से बुक या बंद', '= already booked or closed') + '</div></div>';
+  }
+  function pkTap(b) {
+    if (b.hasAttribute('data-pk')) {
+      var z = b.getAttribute('data-pk'); pk.step = pk.step === z ? '' : z;
+      pk.ym = (v(z === 'in' ? pk.a : pk.b) || v(pk.a) || pk.min).slice(0, 7);
+    } else if (b.hasAttribute('data-pm')) {
+      var q = pk.ym.split('-'); pk.ym = new Date(Date.UTC(+q[0], +q[1] - 1 + +b.getAttribute('data-pm'), 1)).toISOString().slice(0, 7);
+    } else {
+      var k = b.getAttribute('data-pd'), o = v(pk.b);
+      if (!pkCan(k)) return pkDraw();      // taken while the month was on screen
+      if (pk.step === 'in') {
+        $('#' + pk.a, panel).value = k;
+        // keep the check-out if it still works, else one night
+        if (!(o > k && o > x.today() && !clash(k, o, pkSkip()))) $('#' + pk.b, panel).value = add(k, 1);
+        pk.step = 'out'; pk.ym = v(pk.b).slice(0, 7) === add(k, 1).slice(0, 7) ? k.slice(0, 7) : v(pk.b).slice(0, 7);
+      } else { $('#' + pk.b, panel).value = k; pk.step = ''; }
+      $('#c-msg', panel).textContent = '';
+      if (mode === 'form') formSum();
+      if (mode === 'manage' && mg) { mg.newIn = v(pk.a); mg.newOut = v(pk.b); mg.msg = ''; if (mg.confirm) { mg.confirm = false; $('[data-x=mgo]', panel).textContent = L('नई तारीख सेव करें', 'Save new dates'); } }
+    }
+    pkDraw();
+  }
+
   // ---------- new booking / block dates ----------
   var last = null;       // the booking being sent, kept in memory only, for "Try again" and "Edit details"
   var unsaved = false;   // the dates are blocked but the guest is not in the sheet yet
@@ -335,7 +399,7 @@ window.HonCalendar = function (x) {
     tried = null; editing = !!g;
     show('form', '<h3>' + B('नई बुकिंग', 'New booking') + '</h3>' +
       '<div class="seg" id="c-kind"><button data-kind="direct" aria-pressed="true">' + L('डायरेक्ट बुकिंग', 'Direct booking') + '</button><button data-kind="closed" aria-pressed="false">' + L('तारीख बंद', 'Closed') + '</button></div>' +
-      '<div class="two">' + fld('c-in', L('आना', 'Check-in'), 'type="date" min="' + t + '" value="' + day + '"') + fld('c-out', L('जाना', 'Check-out'), 'type="date" min="' + add(day || t, 1) + '" value="' + (day ? add(day, 1) : '') + '"') + '</div>' +
+      pickHtml('c-in', 'c-out', day, day ? add(day, 1) : '') +
       '<div id="c-guest"><div class="meta">' + L('नाम खाली छोड़ें तो सिर्फ़ तारीख बंद होगी।', 'Leave the name empty to only block the dates.') + '</div>' +
       fld('c-name', L('मेहमान का नाम', 'Guest name'), 'maxlength="120" autocomplete="off"') +
       '<div class="two">' + fld('c-phone', 'WhatsApp', 'type="tel" maxlength="40" autocomplete="off"') + fld('c-email', L('ईमेल', 'Email'), 'type="email" maxlength="200" autocomplete="off" autocapitalize="off"') + '</div>' +
@@ -349,10 +413,12 @@ window.HonCalendar = function (x) {
     if (g) {
       var put = { 'c-in': g.checkIn, 'c-out': g.checkOut, 'c-name': g.name, 'c-phone': g.phone, 'c-email': g.email, 'c-adults': g.adults, 'c-children': g.children, 'c-arrival': g.arrival, 'c-tariff': g.tariff, 'c-total': g.roomTotal, 'c-adv': g.advance, 'c-ref': g.paymentRef, 'c-note': g.note };
       Object.keys(put).forEach(function (id) { $('#' + id).value = put[id]; });
-      $('#c-send').checked = g.send; $('#c-in').disabled = $('#c-out').disabled = true; $('#c-kind').hidden = true;
+      $('#c-send').checked = g.send; $('#c-kind').hidden = true;
       $('#c-guest .meta').textContent = L('तारीख पहले ही बंद है। मेहमान की जानकारी ठीक करके सेव करें।', 'The dates are already blocked. Correct the guest details and save.');
     }
-    formSum();
+    var open = day || t; for (var n = 0; !day && n < 365 && clash(open, add(open, 1)); n++) open = add(open, 1);   // start on the month of the first free night
+    pk = { a: 'c-in', b: 'c-out', step: g ? '' : day ? 'out' : 'in', ym: (clash(open, add(open, 1)) ? t : open).slice(0, 7), min: t, locked: !!g };
+    pkDraw(); formSum();
   }
   function v(id) { var e = $('#' + id); return e ? e.value.trim() : ''; }
   function amt(id) { var s = v(id).replace(/[₹,\s]/g, ''); return s === '' ? null : /^\d+$/.test(s) ? Number(s) : NaN; }
@@ -427,12 +493,12 @@ window.HonCalendar = function (x) {
       msg.textContent = e.message || L('गड़बड़ हुई', 'Something went wrong.');
     });
   }
-  // The PIN was changed on the dashboard: keep what is typed and ask for the new one in place.
+  // The PIN was changed: keep what is typed and ask for the new one in place.
   function needPin(msg) {
-    msg.innerHTML = L('डैशबोर्ड का PIN बदल गया है। नया डालें और फिर से सेव दबाएं:', 'The dashboard PIN has changed. Type the new one, then save again:') + '<input class="inp pin" id="c-repin" type="password" autocomplete="off" style="margin-top:8px" aria-label="PIN">';
+    msg.innerHTML = L('बुकिंग का PIN बदल गया है। नया डालें और फिर से सेव दबाएं:', 'The booking PIN has changed. Type the new one, then save again:') + '<input class="inp pin" id="c-repin" type="password" autocomplete="off" style="margin-top:8px" aria-label="PIN">';
     $('#c-repin').oninput = function () { var p = this.value.trim(); if (p) try { localStorage.setItem(KEY, p); } catch (e) {} };
   }
-  function lock(on) { busy = on; Array.prototype.forEach.call(panel.querySelectorAll('button'), function (b) { b.disabled = on; }); }
+  function lock(on) { busy = on; Array.prototype.forEach.call(panel.querySelectorAll('button'), function (b) { b.disabled = on || b.hasAttribute('data-off'); }); }
 
   function sendBooking() {
     var g = last;
@@ -484,7 +550,7 @@ window.HonCalendar = function (x) {
     h += '<div class="seg" style="flex-wrap:wrap;margin-top:12px">' + opt('dates', L('तारीख बदलें', 'Change dates')) + (bk ? opt('Cancelled', L('रद्द', 'Cancel')) + opt('No-show', L('नहीं आए', 'No-show')) : opt('reopen', L('तारीख खोलें', 'Reopen dates'))) + '</div>';
     var go = '';
     if (m.mode === 'dates') {
-      h += '<div class="two">' + fld('m-in', L('आना', 'Check-in'), 'type="date" value="' + esc(m.newIn || b.start) + '"') + fld('m-out', L('जाना', 'Check-out'), 'type="date" value="' + esc(m.newOut || b.end) + '"') + '</div>' +
+      h += pickHtml('m-in', 'm-out', m.newIn || b.start, m.newOut || b.end) +
         '<div class="meta">' + (bk ? L('रातें और बाकी पैसे नई तारीख से बदलेंगे। मेहमान को ईमेल नहीं जाएगा।', 'Nights, total and balance follow the new dates. The guest isn\'t emailed.') : L('हर कैलेंडर पर तारीख बदलेगी।', 'Moves the block on every calendar.')) + '</div>';
       go = L('नई तारीख सेव करें', 'Save new dates');
     } else if (m.mode === 'Cancelled' || m.mode === 'No-show') {
@@ -495,6 +561,10 @@ window.HonCalendar = function (x) {
     h += '<div class="err" id="c-msg" role="alert">' + esc(m.msg || '') + '</div>';
     if (go) h += '<div class="row"><button class="btn go" data-x="mgo"' + (m.busy ? ' disabled' : '') + '>' + (m.busy ? L('सेव हो रहा है…', 'Saving…') : m.confirm ? L('पक्का? फिर से दबाएं', 'Sure? Tap again') : go) + '</button></div>';
     show('manage', h + closeBtn());
+    if (m.mode !== 'dates') { pk = null; return; }
+    // Redrawn after every tap on Save: stay on the month being looked at
+    if (!pk || pk.skip !== b) { var t = x.today(), min = b.start < t ? b.start : t; pk = { a: 'm-in', b: 'm-out', step: '', ym: b.start.slice(0, 7), min: min, skip: b }; }
+    pkDraw();
   }
   function doManage() {
     var m = mg, b = m.b, bk = m.bk, from = b.start, to = add(b.end, -1), path = '/manage', body, check = Promise.resolve();
@@ -549,14 +619,12 @@ window.HonCalendar = function (x) {
     if (a === 'manage') return openManage(mg.b);
     if (a === 'mgo') return doManage();
     if (a === 'qr') return x.showQr(+b.getAttribute('data-due'), 'Stay ' + b.getAttribute('data-ref'), b.getAttribute('data-ref'));
+    if (pk && (b.hasAttribute('data-pk') || b.hasAttribute('data-pm') || b.hasAttribute('data-pd'))) return pkTap(b);
     if (b.hasAttribute('data-kind')) { Array.prototype.forEach.call(b.parentNode.children, function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); }); return formSum(); }
     if (b.hasAttribute('data-mode') && !mg.busy) { mg.mode = b.getAttribute('data-mode'); mg.confirm = false; mg.msg = ''; mg.kept = undefined; paintMg(); }
   });
   panel.addEventListener('input', function (e) {
-    if (mode === 'form' && e.target.id !== 'c-repin') {
-      if (e.target.id === 'c-in' && e.target.value) { var o = $('#c-out'); o.min = add(e.target.value, 1); if (!o.value || o.value <= e.target.value) o.value = o.min; }
-      formSum();
-    }
+    if (mode === 'form' && e.target.id !== 'c-repin') formSum();
     // Anything edited after the first tap needs a fresh "sure?"
     if (mode === 'manage' && mg && mg.confirm && /^m-/.test(e.target.id)) { mg.confirm = false; $('[data-x=mgo]', panel).textContent = L('सेव करें', 'Save'); }
   });

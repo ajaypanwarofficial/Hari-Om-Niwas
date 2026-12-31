@@ -40,7 +40,7 @@ const WHO_HI = { mom: 'मम्मी', dad: 'पापा', ajay: 'अजय',
 const ORIGINS = ['https://hariomniwas.in', 'https://www.hariomniwas.in'];
 const IST = 330 * 60e3;
 const MIN = 60e3, HOUR = 36e5;
-const REPEAT_EVERY = 2 * MIN, MAX_ALERTS = 20, REMIND_BEFORE = 30 * MIN;
+const REPEAT_EVERY = 2 * MIN, MAIL_AFTER = 5 * MIN, MAX_ALERTS = 20, REMIND_BEFORE = 30 * MIN;
 const BREAKFAST_HOUR = 9;
 // Kitchen captain: one person at a time (Mom by default). Only the captain can change anything;
 // everyone else sees the live status. Anyone can tap "make me captain" to take over (e.g. Mom's phone died).
@@ -277,8 +277,10 @@ async function pushAll(env, message, exceptEndpoint, onlyWho, trace) {
       msg.r = s.r;
       const st = await sendPush(keys, s, msg, 'mailto:stay@hariomniwas.in');
       res.push(s.who + (s.endpoint.includes('apple') ? '/iphone' : '/android') + ' ' + st);
-      // 404/410 = phone dropped it; 400/403 = it was made for another key (e.g. a rebuilt database)
-      if ([400, 403, 404, 410].includes(st)) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(s.endpoint).run();
+      // 404/410 = phone dropped it. 400/403 = made for another key (e.g. a rebuilt database), or a passing fault at Apple/Google:
+      // keep a phone that worked in the last 3 days, so one bad minute can't sign everybody off.
+      const fresh = Math.max(s.last_ok || 0, s.created || 0) > now() - 72 * HOUR;
+      if ([404, 410].includes(st) || ([400, 403].includes(st) && !fresh)) await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(s.endpoint).run();
       else if (st < 300) { sent++; await env.DB.prepare('UPDATE subs SET last_ok = ? WHERE endpoint = ?').bind(now(), s.endpoint).run(); }
     } catch (e) { res.push(s.who + ' error: ' + String(e && e.message || e).slice(0, 60)); /* one bad phone must not stop the others */ }
   }));
@@ -548,10 +550,13 @@ async function staffRoute(req, env, ctx, url, who) {
   if (p === '/api/stays/paid' && m === 'POST') {
     const uid = clean(body.stayUid, 200);
     if (!uid) return json(req, 400, { error: 'Which stay?' });
+    // Never save a payment we couldn't read as ₹0
+    const amount = String(body.amount == null ? '' : body.amount).replace(/[₹,\s]/g, '');
+    if (!body.undo && !/^\d{1,7}(\.\d+)?$/.test(amount)) return json(req, 400, { error: 'राशि में सिर्फ़ अंक डालें — amount: digits only' });
     if (body.undo) await env.DB.prepare('DELETE FROM paid WHERE stay_uid = ?').bind(uid).run();
     else await env.DB.prepare('INSERT OR REPLACE INTO paid (stay_uid, amount, method, who, at) VALUES (?, ?, ?, ?, ?)')
-      .bind(uid, Math.max(0, Math.round(+body.amount || 0)), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()).run();
-    await log(env, null, who, (body.undo ? 'unpaid ' : 'paid ' + body.method + ' ₹' + body.amount + ' ') + uid);
+      .bind(uid, Math.round(+amount), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()).run();
+    await log(env, null, who, (body.undo ? 'unpaid ' : 'paid ' + body.method + ' ₹' + amount + ' ') + uid);
     return json(req, 200, { ok: true });
   }
 
@@ -646,6 +651,24 @@ async function handle(req, env, ctx) {
   return new Response('Hari Om Niwas kitchen', { status: 200 });
 }
 
+// Backup for the phones: one mail to stay@ for an order nobody has tapped after 5 minutes, or at once when no phone has alerts on.
+// kv row "mail:<order>" marks it as sent; if the mail fails the row goes, and the next minute tries again.
+async function mailUnseen(env, t, noPhones, night) {
+  if (!env.ALERT) return;
+  const list = (await env.DB.prepare("SELECT * FROM orders WHERE status = 'new' AND by = 'guest' AND created <= ? AND created > ? ORDER BY created LIMIT 5")
+    .bind(t - (noPhones ? 0 : MAIL_AFTER), t - 24 * HOUR).all()).results || [];
+  for (const o of list) {
+    if (night && o.serve_at - t > 3 * HOUR) continue;      // tomorrow's breakfast can wait till 6 am, as the ringing does
+    const k = 'mail:' + o.id;
+    const mine = await env.DB.prepare('INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)').bind(k, String(t)).run();
+    if (!mine.meta.changes) continue;
+    const sent = await env.ALERT.orderAlert({ id: o.id, items: itemsEn(JSON.parse(o.items)), serve: o.when_kind === 'now' ? 'now' : enTime(o.serve_at, t), note: o.note || '' }).catch(() => false);
+    if (sent) await log(env, o.id, 'system', 'nobody had seen it: mailed stay@').catch(() => {});
+    else await env.DB.prepare('DELETE FROM kv WHERE k = ?').bind(k).run();
+  }
+  if (Math.floor(t / MIN) % 60 === 0) await env.DB.prepare("DELETE FROM kv WHERE k LIKE 'mail:%' AND CAST(v AS INTEGER) < ?").bind(t - 3 * 24 * HOUR).run();
+}
+
 // Every minute: ring again for orders nobody has seen; remind 30 minutes before a scheduled serve time.
 async function tick(env) {
   const t = now();
@@ -662,6 +685,7 @@ async function tick(env) {
     await env.DB.prepare('UPDATE orders SET alerts = alerts + 1, last_alert = ? WHERE id = ?').bind(t, o.id).run();
     await pushAll(env, orderPush(o, all ? 'escalate' : 'repeat', captain), null, rings, { id: o.id, kind: all ? 'escalate' : 'repeat' });
   }
+  await mailUnseen(env, t, !subWho.size, night).catch((e) => console.log('order mail', String(e)));
   const due = (await env.DB.prepare("SELECT * FROM orders WHERE status IN ('new','ack') AND reminded = 0 AND serve_at - created >= ? AND serve_at - ? <= ?")
     .bind(HOUR, t, REMIND_BEFORE).all()).results;
   for (const o of due) {

@@ -6,3 +6,9 @@ workers_dev = true
 
 [triggers]
 crons = ["*/15 * * * *"]
+
+# Counts wrong PINs (table kv, keys "dl:..."). The same database as hon-kitchen.
+[[d1_databases]]
+binding = "DB"
+database_name = "hon-kitchen"
+database_id = "60724cd7-f92c-4942-a371-8386a0c5eb6f"

@@ -176,7 +176,13 @@
   .cfree button:first-child { border-top: 0; } .cfree button:disabled { color: inherit; cursor: default; }
   .cfree span { color: var(--faint); }
   .ccheck { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; } .ccheck input { width: 22px; height: 22px; accent-color: var(--teak); }
-  #cal-panel .two > * { min-width: 0; } #cal-panel input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 50px; }
+  #cal-panel .two > * { min-width: 0; }
+  .cpick { text-align: left; min-height: 50px; } .cpick[aria-expanded="true"] { border-color: var(--teak); box-shadow: 0 0 0 1px var(--teak); } .cpick:disabled { opacity: .6; }
+  .pcard { margin: 10px 0 0; } .pcard .chead button:disabled { opacity: .25; }
+  .pgrid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; }
+  .pday { border: 0; background: #E6EBD9; height: 44px; font-size: 17px; font-weight: 600; color: var(--ink); }
+  .pday:disabled { background: none; color: var(--faint); opacity: .55; cursor: default; font-weight: 400; } .pday.took { text-decoration: line-through; background: var(--tint); }
+  .pday.mid, .pday.mid:disabled { background: #EBCFC0; opacity: 1; color: var(--ink); } .pday.end, .pday.end:disabled { background: var(--terra); color: #fff; opacity: 1; border-radius: 10px; font-weight: 700; text-decoration: none; }
 
   /* laundry */
   #ln-panel { padding-bottom: 0; }
@@ -267,7 +273,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/kitchen/qr.js?v=1"></script>
-<script src="/kitchen/cal.js?v=2"></script>
+<script src="/kitchen/cal.js?v=3"></script>
 <script src="/kitchen/laundry.js?v=6"></script>
 <script>
 (function () {
@@ -801,7 +807,7 @@
       $('#sheet').hidden = false;
       $('#panel').onclick = function (ev) {
         var p = ev.target.closest('[data-pay]'); if (!p) return;
-        api('/api/stays/paid', { method: 'POST', body: { stayUid: s.uid, method: p.getAttribute('data-pay'), amount: +$('#pd-amt').value } })
+        api('/api/stays/paid', { method: 'POST', body: { stayUid: s.uid, method: p.getAttribute('data-pay'), amount: $('#pd-amt').value } })
           .then(function () { $('#panel').onclick = null; closeEditor(); loadStays(); say('✓'); }).catch(fail);
       };
       return;

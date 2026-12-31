@@ -18,6 +18,12 @@ database_id = "60724cd7-f92c-4942-a371-8386a0c5eb6f"
 binding = "SYNC"
 service = "hon-sync-timer"
 
+# Mails us about an order nobody has seen (class Internal in cloudflare-worker/sync-timer.js)
+[[services]]
+binding = "ALERT"
+service = "hon-sync-timer"
+entrypoint = "Internal"
+
 # Translates guests' notes into Hindi
 [ai]
 binding = "AI"
