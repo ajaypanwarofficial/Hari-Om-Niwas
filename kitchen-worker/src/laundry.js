@@ -70,7 +70,7 @@ export async function laundry(...args) {
 }
 
 async function run(req, env, h, url, who, body) {
-  const { json, now, clean, istDate, calendar, isStay, srcName } = h;
+  const { json, now, clean, istDate, calendar, isStay, findStay, stayOut, stayNow } = h;
   const DB = env.DB, m = req.method, path = url.pathname.replace(/^\/api\/laundry/, '');
   const say = (what, bundle, item) => DB.prepare('INSERT INTO laundry_log (at, who, what, bundle, item) VALUES (?, ?, ?, ?, ?)').bind(now(), who, clean(what, 500), bundle || null, item || null);
   const partner = async () => { const r = await DB.prepare("SELECT v FROM kv WHERE k = 'laundry'").first(); try { return r ? JSON.parse(r.v) : { name: '', phone: '' }; } catch (e) { return { name: '', phone: '' }; } };
@@ -107,11 +107,11 @@ async function run(req, env, h, url, who, body) {
     const priceNow = (i) => { const r = rm.get(i.rate); return r && r.price != null ? r.price : null; };
     const itemView = (i) => ({ id: i.id, rev: i.rev, name: i.name, hi: i.hi, rate: i.rate, price: priceNow(i), own: i.own, missing: 0, gone: i.gone, laundry: n.get(i.id) || 0, home: i.own - (n.get(i.id) || 0) });      // missing: for pages from before 23 Dec
     const stays = (cal.bookings || []).filter((b) => isStay(b) && b.start <= today && b.end >= istDate(now() - 14 * DAY))
-      .map((b) => ({ uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end })).sort((a, b) => (a.end < b.end ? 1 : -1));
+      .map(stayOut).sort((a, b) => (a.end < b.end ? 1 : -1));
     return json(req, 200, {
       ...extra, now: now(), today, partner: p, rates: rates.map((r) => ({ id: r.id, rev: r.rev, name: r.name, hi: r.hi, price: r.price })),
       items: items.filter((i) => !i.archived).map(itemView), archived: items.filter((i) => i.archived).map(itemView),
-      bundles: bundles.map((b) => bundleView(b, rm)),
+      bundles: bundles.map((b) => { const v = bundleView(b, rm); return { ...v, stay: stayNow(cal, v.stay) }; }),
       pays: pays.map((x) => ({ id: x.id, at: x.at, who: x.who, method: x.method, amount: x.amount, bundles: JSON.parse(x.bundles), billed: x.billed })),
       log, stays,
     });
@@ -140,9 +140,9 @@ async function run(req, env, h, url, who, body) {
     if (!okDate(date) || date > today || date < istDate(now() - 60 * DAY)) throw new Bad('तारीख ठीक नहीं है · That date doesn\'t look right.');
     let stay = null;
     if (b.stayUid) {
-      const s = ((await calendar(env)).bookings || []).find((x) => x.uid === b.stayUid && isStay(x));
-      if (s) stay = { uid: s.uid, src: srcName(s.sourceName), start: s.start, end: s.end };
-      else if (old && old.stay_uid === b.stayUid) stay = { uid: old.stay_uid, src: old.stay_src, start: old.stay_start, end: old.stay_end };
+      const cal = await calendar(env), f = findStay((cal.bookings || []).filter(isStay), b.stayUid);
+      if (f) stay = stayOut(f);
+      else if (old && old.stay_uid && [old.stay_uid, stayNow(cal, { uid: old.stay_uid }).uid].includes(b.stayUid)) stay = { uid: old.stay_uid, src: old.stay_src, start: old.stay_start, end: old.stay_end };
     }
     return { date, stay: stay || {}, note: clean(b.note, 300) || null };
   }

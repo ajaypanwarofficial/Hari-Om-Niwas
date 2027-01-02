@@ -225,7 +225,7 @@ window.HonCalendar = function (x) {
 
   function openStay(b) {
     var k = kindOf(b), can = own(b) && x.manager();
-    var h = '<h3><span class="cdot k-' + esc(k) + '"></span> ' + esc(nameOf(b)) + '</h3>' + sub(b) +
+    var h = '<h3><span class="cdot k-' + esc(k) + '"></span> ' + esc(nameOf(b)) + '</h3>' + sub(b) + (b.ref ? '<div class="meta">' + esc(b.ref) + '</div>' : '') +
       (k === 'closed' ? '' : '<div class="meta">' + L('आना: दोपहर 12 बजे · जाना: सुबह 10 बजे', 'Check-in 12 noon · checkout 10 am') + '</div>');
     // A change saved a moment ago can be managed straight away: the helper reads the saved list, not the synced calendar.
     if (b.fresh) h += '<div class="tip">' + L('अभी सेव हुआ है। बाकी कैलेंडर कुछ मिनट में बदलेंगे।', 'Just saved. The other calendars catch up in a few minutes.') + '</div>';

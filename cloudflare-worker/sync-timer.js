@@ -116,7 +116,7 @@ async function readBlocked(env) {
 // (the public copy can be a few minutes older). Our own blocks are left out:
 // blocked-dates.json has those, and is newer. Throws if it can't be read, so
 // nothing is ever saved without this check.
-async function platformStays(env) {
+async function readCalendar(env) {
   const res = await fetch(
     `https://api.github.com/repos/${OWNER}/${REPO}/contents/${CALENDAR_FILE}?ref=main`,
     { headers: { ...GITHUB_HEADERS(env), Accept: 'application/vnd.github.raw+json' } }
@@ -124,7 +124,10 @@ async function platformStays(env) {
   if (!res.ok) throw new Error(`Reading ${CALENDAR_FILE} failed: ${res.status}`);
   const cal = await res.json();
   if (!cal || !Array.isArray(cal.bookings)) throw new Error(`${CALENDAR_FILE} has no bookings list`);
-  return cal.bookings.filter((b) => b && b.source !== 'manual')
+  return cal;
+}
+async function platformStays(env) {
+  return (await readCalendar(env)).bookings.filter((b) => b && b.source !== 'manual')
     .map((b) => ({ name: PLATFORM[b.source] || 'Another platform', start: String(b.start).slice(0, 10), end: String(b.end).slice(0, 10) }));
 }
 // from and to are the first and last night; a stay's end is its checkout day, which is free to book.
@@ -302,6 +305,11 @@ async function relayBooking(body, env) {
   }
   const payload = { route: 'booking', source: 'Direct' };
   for (const k of BOOKING_FIELDS) if (body[k] !== undefined && body[k] !== null) payload[k] = body[k];
+  // References platform guests already have, so this guest never gets the same one. The booking goes ahead without the list.
+  try {
+    const cal = await readCalendar(env);
+    payload.taken = [...cal.bookings, ...(cal.gone || [])].filter((b) => b && b.source !== 'manual' && b.ref).map((b) => b.ref);
+  } catch (err) { console.error('booking refs: ' + err); }
 
   let res;
   try {
@@ -326,7 +334,21 @@ async function relayBooking(body, env) {
       : 'The voucher system gave an unexpected answer (HTTP ' + res.status + ').' });
   }
   if (!data.ok) return reply(422, { error: data.error || 'The booking was not saved.' });
+  await saveRef(env, body.checkIn, addDays(body.checkOut, -1), data.ref);
   return reply(200, data);
+}
+
+// Puts the voucher's reference on the calendar entry, so the food bill and check-in use the same one.
+// The booking is already saved: a failure here is only logged.
+async function saveRef(env, from, to, ref) {
+  if (!/^HON-\d{6}-[A-Z0-9]{1,4}$/.test(ref || '')) return;
+  try {
+    const mine = (x) => x && x.from === from && x.to === to && x.kind === 'direct';
+    const saved = await changeBlocked(env,
+      (list) => (list.some((x) => mine(x) && x.ref !== ref) ? list.map((x) => (mine(x) ? { ...x, ref } : x)) : null),
+      `Reference for ${short(from)}–${short(to)} from dashboard`);
+    if (saved) await startSync(env);
+  } catch (err) { console.error('booking ref: ' + err); }
 }
 
 // Form C status for the dashboard card. Only names, refs and dates come
@@ -417,6 +439,7 @@ async function manage(body, env) {
         const old = l.find(sameBlock);
         if (!old) return null;
         const entry = { ...old, from: b.newFrom, to: b.newTo };
+        if (data.ref && old.kind === 'direct') entry.ref = data.ref;   // the reference moves with the guest
         return [...l.filter((x) => !sameBlock(x)), entry].sort((x, y) => (x.from < y.from ? -1 : 1));
       }, `Move ${short(b.from)}–${short(b.to)} to ${short(b.newFrom)}–${short(b.newTo)} from dashboard`);
     } catch (err) {

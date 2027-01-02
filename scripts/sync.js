@@ -45,6 +45,12 @@
 //      cancelled stays reopen after that.
 //  10. If blocked-dates.json can't be read, the sync stops and nothing is
 //      written. Carrying on would reopen every night you blocked.
+//  11. Every guest stay gets our own reference as soon as it appears:
+//      HON-<arrival yyMMdd>-<room>, then A2, A3... if that one is taken. It
+//      stays with the guest when their dates change. The family app keeps the
+//      food bill under it and the check-in form files under it. A direct
+//      booking's reference is the one on its voucher ("ref" in
+//      blocked-dates.json). See giveRefs.
 //
 // Dates you want blocked everywhere (family, maintenance) go in
 // blocked-dates.json at the repo root. See that file for the format.
@@ -75,6 +81,9 @@ const BLOCKED_PATH = path.join(__dirname, '..', 'blocked-dates.json');
 const TRUSTED = new Set(['airbnb', 'manual']);
 // Raise this when the feed file layout changes, so the next sync rewrites the feeds even if no booking changed.
 const FEED_FORMAT = 6;
+// Rule 11: the room letter in a reference. A is the flat, the only room today; R is kept for the rooftop room.
+const ROOM = 'A';
+const REF = /^HON-\d{6}-[A-Z0-9]{1,4}$/;
 // Rule 9: hours to keep a platform's stays after it suddenly lists none. One stay
 // vanishing is probably a real cancellation; several at once almost never are.
 const EMPTY_WAIT_H = (stays) => (stays > 1 ? 24 : 3);
@@ -133,6 +142,71 @@ function joinNightly(events, sourceKey, trustedNights, splits) {
   return events.filter((e) => !fresh(e)).concat(out);
 }
 
+// Rule 11. Returns the stays with their references, plus the references of
+// stays that left the calendar ("gone"), so a cancelled guest's is never given
+// to someone else and a stay that drops out for a while gets its own back.
+//   ref   the reference
+//   was   earlier UIDs of the same stay, so bills saved under them are still found
+function giveRefs(all, prevBookings, prevGone, nowISO) {
+  const id = (b) => b.source + '|' + b.uid;
+  const isGuest = (b) => b.source !== 'manual' || b.kind === 'direct';
+  const now = new Map(all.filter(isGuest).map((b) => [id(b), b]));
+  const before = prevBookings.filter((b) => b.ref && isGuest(b));
+  const from = new Map();     // stay now -> the same stay in the last run
+
+  for (const b of before) if (now.has(id(b))) from.set(id(b), b);
+  // A direct booking you moved to other dates carries its reference with it.
+  for (const b of now.values()) {
+    const p = b.source === 'manual' && b.ref && !from.has(id(b)) && before.find((o) => o.source === 'manual' && o.ref === b.ref && !now.has(id(o)));
+    if (p) from.set(id(b), p);
+  }
+  // Airbnb and Agoda keep a reservation's UID when its dates change. The others
+  // can change it, so there a stay is the same one if it shares nights with
+  // exactly one that has just left: first by check-in day, then by any night.
+  const lost = () => before.filter((b) => !now.has(id(b)) && ![...from.values()].includes(b));
+  const loose = (b) => ['booking', 'ingo', 'manual'].includes(b.source) && !from.has(id(b)) && !b.ref;
+  const tests = [
+    (a, b) => a.start.slice(0, 10) === b.start.slice(0, 10),
+    (a, b) => a.start.slice(0, 10) < b.end.slice(0, 10) && b.start.slice(0, 10) < a.end.slice(0, 10),
+  ];
+  for (const same of tests) {
+    const old = lost(), fresh = [...now.values()].filter(loose);
+    const match = (a, b) => a.source === b.source && same(a, b);
+    for (const b of fresh) {
+      const hits = old.filter((o) => match(o, b));
+      if (hits.length === 1 && fresh.filter((f) => match(hits[0], f)).length === 1) from.set(id(b), hits[0]);
+    }
+  }
+  // Back after dropping out. MMT UIDs are only dates, so there just for a day; your own list never drops out by itself.
+  for (const b of now.values()) {
+    if (from.has(id(b)) || b.ref || b.source === 'manual') continue;
+    const g = prevGone.find((x) => id(x) === id(b) && (b.source !== 'ingo' || Date.parse(nowISO) - Date.parse(x.at) < 86400000));
+    if (g) from.set(id(b), g);
+  }
+
+  const gone = [
+    ...prevGone.filter((g) => ![...from.values()].includes(g)),
+    ...lost().map((b) => ({ ref: b.ref, source: b.source, uid: b.uid, ...(b.was ? { was: b.was } : {}), at: nowISO })),
+  ];
+  const used = new Set([...gone, ...from.values(), ...all].map((b) => b.ref).filter(Boolean));
+  const next = (start) => {
+    const base = `HON-${start.slice(2, 10).replace(/-/g, '')}-${ROOM}`;
+    let ref = base;
+    for (let n = 2; used.has(ref); n++) ref = base + n;
+    used.add(ref);
+    return ref;
+  };
+  const bookings = all.map((b) => {
+    const { ref: given, was: _, ...rest } = b;
+    if (!isGuest(b)) return rest;
+    const p = from.get(id(b));
+    const ref = (b.source === 'manual' && given) || (p && p.ref) || given || next(b.start);
+    const was = p ? [...new Set([...(p.was || []), p.uid])].filter((u) => u !== b.uid) : [];
+    return { ...rest, ref, ...(was.length ? { was } : {}) };
+  });
+  return { bookings, gone };
+}
+
 // Entries fetched live this run (rule 8 joins only these).
 const fetchedNow = new WeakSet();
 
@@ -164,6 +238,8 @@ function readManualBlocks() {
       kind: b.kind === 'direct' ? 'direct' : 'closed',
       summary: b.kind === 'direct' ? 'Direct booking' : 'Blocked', start  /* notes never go public */: b.from, end, allDay: true,
       nights: nightsOf({ start: b.from, end }).length,
+      // Rule 11: from the voucher. Anything else in "ref" is ignored, so nothing private can go public here.
+      ...(b.kind === 'direct' && REF.test(b.ref) ? { ref: b.ref } : {}),
     }];
   });
 }
@@ -392,6 +468,10 @@ async function main() {
 
   all.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.source.localeCompare(b.source)));
 
+  const { bookings, gone } = giveRefs(all, prevBookings, (prev && Array.isArray(prev.gone)) ? prev.gone : [], nowISO);
+  all.length = 0;
+  all.push(...bookings);
+
   const statusForCompare = (s) => (s || []).map(({ key, ok, error }) => ({ key, ok, error: error || null }));
   const tokenExpires = tokenExpiry(prev);
   const unchanged = prev && prev.feedFormat === FEED_FORMAT && (prev.tokenExpires || null) === tokenExpires &&
@@ -404,7 +484,7 @@ async function main() {
     console.log('No change since last sync. Nothing written.');
   } else {
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    fs.writeFileSync(CAL_PATH, JSON.stringify({ generatedAt: new Date().toISOString(), feedFormat: FEED_FORMAT, tokenExpires, sources: status, bookings: all }, null, 2) + '\n');
+    fs.writeFileSync(CAL_PATH, JSON.stringify({ generatedAt: new Date().toISOString(), feedFormat: FEED_FORMAT, tokenExpires, sources: status, bookings: all, gone }, null, 2) + '\n');
     // The feeds only need nights that can still be booked; history stays in calendar.json.
     const current = all.filter((e) => e.end.slice(0, 10) > today);
     fs.writeFileSync(path.join(OUT_DIR, 'merged.ics'), buildICS(current, 'Hari Om Niwas - All Platforms'));
@@ -427,4 +507,4 @@ if (require.main === module) {
   main().catch((err) => { console.error(err); process.exit(1); });
 }
 
-module.exports = { parseICS, buildICS, unfold, parseDate };
+module.exports = { giveRefs, parseICS, buildICS, unfold, parseDate };

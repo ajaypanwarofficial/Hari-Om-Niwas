@@ -198,6 +198,7 @@
   .item.off b, .item.off .p { text-decoration: line-through; color: var(--faint); }
   .item.off .step { opacity: .35; pointer-events: none; }
   .item .nt { display: inline-block; font-family: 'Work Sans', sans-serif; font-style: normal; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--terra); margin-left: 6px; }
+  .wa-order { display: flex; margin: 10px 0 4px; }
   .warn { color: var(--terra); font-family: 'Work Sans', sans-serif; font-size: 12.5px; margin: 0 0 8px; }
 
   /* ---------- Guide ---------- */
@@ -747,7 +748,7 @@ var NEAR = [
     qty[i] = Math.max(0, Math.min(20, (qty[i] || 0) + +b.getAttribute('data-d')));
     row.querySelector('.step span').textContent = qty[i];
     row.classList.toggle('on', qty[i] > 0);
-    sendErr = ''; sendLocked = false; sum();
+    sendErr = ''; retry = false; sum();
   });
   // ---- today's prices, from the kitchen ----
   var hold = false;
@@ -781,9 +782,9 @@ var NEAR = [
     when = b.getAttribute('data-when');
     $('#when-time').hidden = when !== 'time';
     if (when === 'time') $('#when-time').focus();
-    sendErr = ''; sendLocked = false; sum();
+    sendErr = ''; retry = false; sum();
   });
-  $('#when-time').addEventListener('input', function () { sendErr = ''; sendLocked = false; sum(); });
+  $('#when-time').addEventListener('input', function () { sendErr = ''; retry = false; sum(); });
   function whenText() {
     if (when !== 'time') return when;
     var v = $('#when-time').value; if (!v) return 'At a time I will tell you';
@@ -799,16 +800,20 @@ var NEAR = [
     $('#review').disabled = !n;
     if (!$('#confirm').hidden && !sending) { if (!n) { closeConfirm(true); } else renderConfirm(list); }
     var ready = !!when && !(when === 'time' && !$('#when-time').value);
-    $('#send').disabled = !n || sending || !ready || sendLocked || hold;
-    if (!sending) $('#send').lastChild.textContent = sendLocked ? 'Not sure it went through' : ready ? 'Confirm & send to kitchen' : (when === 'time' ? 'Pick a time first' : 'Choose when you would like it');
+    $('#send').disabled = !n || sending || !ready || hold;
+    if (!sending) $('#send').lastChild.textContent = retry && ready ? 'Try again' : ready ? 'Confirm & send to kitchen' : (when === 'time' ? 'Pick a time first' : 'Choose when you would like it');
     var warn = '';
     var soon = when === 'Now, please' || (when === 'In about an hour' && need > 1);
     if (when === 'time' && $('#when-time').value) { var tp = $('#when-time').value.split(':'), now = new Date(), at = new Date(); at.setHours(+tp[0], +tp[1], 0, 0); if (at < now) at.setDate(at.getDate() + 1); soon = at - now < need * 3600 * 1000; }
     if (need && soon) warn = 'Some of this is cooked from scratch and needs about ' + (need === 1 ? 'an hour' : need + ' hours') + '. We will tell you the time.';
-    if (sendErr) { $('#warn').innerHTML = esc(sendErr) + ' <a href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener">Send on WhatsApp instead</a>'; $('#warn').hidden = false; return; }
+    if (sendErr) { $('#warn').innerHTML = esc(sendErr) + '<a class="btn ghost wa-order" href="' + wa(waOrder(list, $('#note').value.trim())) + '" target="_blank" rel="noopener"><svg class="i"><use href="#i-chat"/></svg>Send on WhatsApp</a>'; $('#warn').hidden = false; return; }
     $('#warn').textContent = warn; $('#warn').hidden = !warn;
   }
-  var sending = false, sendErr = '', sendLocked = false;
+  var sending = false, sendErr = '', retry = false, order = null;
+  function newId() {
+    var a = new Uint8Array(16), c = window.crypto || window.msCrypto; c.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+  }
   function waOrder(list, note) {
     var total = 0, lines = list.map(function (x) { total += x.n * x.it[1]; return '• ' + x.n + ' × ' + x.it[0] + ' — ' + rupee(x.n * x.it[1]); });
     return 'Hi! Food order from upstairs' + (ROOM ? ' (' + ROOM + ')' : '') + ':\n\n' + lines.join('\n') + '\n\nTotal: ' + rupee(total) + '\nWhen: ' + whenText() + (note ? '\nNote: ' + note : '');
@@ -825,36 +830,51 @@ var NEAR = [
     var note = $('#note').value.trim();
     // No room-tag key on this phone: the kitchen won't take it, so use WhatsApp as before.
     if (!key || !window.fetch) { closeConfirm(true); window.open(wa(waOrder(list, note)), '_blank', 'noopener'); return; }
-    var btn = $('#send'); sending = true; sendErr = ''; sendLocked = false; btn.disabled = true; btn.lastChild.textContent = 'Sending…';
+    var btn = $('#send'); sending = true; sendErr = ''; btn.disabled = true; btn.lastChild.textContent = 'Sending…';
     var whenKey = when === 'Now, please' ? 'now' : when === 'In about an hour' ? '1h' : when === 'Breakfast tomorrow' ? 'breakfast' : 'time';
-    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
-    function done() { clearTimeout(tm); sending = false; sum(); }
-    function unsure() {   // the kitchen may or may not have it: don't send twice on our own, let the guest choose
-      sendErr = 'We could not confirm the order reached the kitchen.'; sendLocked = true; done();
+    var body = { items: list.map(function (x) { return { name: x.it[0], qty: x.n, price: x.it[1] }; }), when: whenKey, time: $('#when-time').value, note: note, room: room };
+    // Every order has its own number, and sending the same order again uses the same one: the kitchen never makes it twice.
+    var sig = JSON.stringify(body);
+    if (!order || order.sig !== sig) order = { sig: sig, id: newId() };
+    body.rid = order.id; body.k = key;
+    var began = Date.now();
+    function done() { sending = false; sum(); }
+    function failed(msg) { sendErr = msg; done(); }
+    // No signal, too slow or a server fault: keep trying for about a minute, and at once when the phone is back online.
+    function again() {
+      if (Date.now() - began > 50000) { retry = true; return failed('The order is not through yet, the signal may be weak. It is still here: try again, or send it on WhatsApp.'); }
+      btn.lastChild.textContent = 'Trying again…';
+      $('#warn').textContent = 'Weak signal. Please keep this page open, we are still sending your order.'; $('#warn').hidden = false;
+      var t = setTimeout(go, 4000);
+      function go() { clearTimeout(t); window.removeEventListener('online', go); attempt(); }
+      window.addEventListener('online', go);
     }
-    fetch(KITCHEN_API + '/api/order', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
-      body: JSON.stringify({ items: list.map(function (x) { return { name: x.it[0], qty: x.n, price: x.it[1] }; }), when: whenKey, time: $('#when-time').value, note: note, room: room, k: key })
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; });
-    }, function (e) { return { s: e && e.name === 'AbortError' ? -1 : 0, j: {} }; })
-      .then(function (res) {
-        if (res.s === 200 && res.j.id) {
-          var o = { id: res.j.id, t: res.j.token, at: Date.now(), serveAt: res.j.serveAt, now: whenKey === 'now', items: res.j.items, total: res.j.total };
-          try { localStorage.setItem('hon-order', JSON.stringify(o)); } catch (e) {}
-          clearPicks(); done(); closeConfirm(true);
-          try { showOrder(o, 'new'); placedBox(o); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
-        } else if (res.s === 409 && res.j.prices) {   // a price changed since this page was opened: nothing was ordered, the total updates and the guest sends again
-          applyPrices(res.j.prices); done();
-          if ($('#confirm').hidden) openConfirm();            // they left the sheet while it was sending
-          $('#confirm-total').scrollIntoView({ block: 'nearest' });
-        } else if (res.s === 400) {
-          sendErr = res.j.error || 'Something in the order is not right.'; done(); loadOff();
-        } else if (res.s === 0 || res.s === 403 || res.s === 429) {
-          // never reached the kitchen (offline / no key / too many): WhatsApp, as before
-          done(); closeConfirm(true); say('Opening WhatsApp'); location.href = wa(waOrder(list, note));
-        } else unsure();   // timed out or server error: it may already be in the kitchen
-      });
+    function attempt() {
+      var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+      fetch(KITCHEN_API + '/api/order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined, body: JSON.stringify(body)
+      }).then(function (r) {
+        return r.json().then(function (j) { return { s: r.status, j: j }; }, function () { return { s: r.status === 200 ? 0 : r.status, j: {} }; });
+      }, function () { return { s: 0, j: {} }; })
+        .then(function (res) {
+          clearTimeout(tm);
+          if (res.s === 200 && res.j.id) {
+            var o = { id: res.j.id, t: res.j.token, at: Date.now(), serveAt: res.j.serveAt, now: whenKey === 'now', items: res.j.items, total: res.j.total };
+            try { localStorage.setItem('hon-order', JSON.stringify(o)); } catch (e) {}
+            order = null; clearPicks(); done(); closeConfirm(true);
+            try { showOrder(o, 'new'); placedBox(o); if (window.gtag) gtag('event', 'kitchen_order', { value: res.j.total, currency: 'INR' }); } catch (e) {}
+          } else if (res.s === 409 && res.j.prices) {   // a price changed since this page was opened: nothing was ordered, the total updates and the guest sends again
+            applyPrices(res.j.prices); done();
+            if ($('#confirm').hidden) openConfirm();            // they left the sheet while it was sending
+            $('#confirm-total').scrollIntoView({ block: 'nearest' });
+          } else if (res.s === 400) {
+            failed(res.j.error || 'Something in the order is not right.'); loadOff();
+          } else if (res.s === 403 || res.s === 429) {   // the kitchen won't take it from this phone (old key / too many): trying again won't help
+            failed(res.s === 429 ? 'That is a lot of orders in an hour. Please send this one on WhatsApp.' : 'We could not take the order here. Please send it on WhatsApp.');
+          } else again();
+        });
+    }
+    attempt();
   });
 
   // ---- confirm sheet: order summary + when, then send ----
@@ -865,7 +885,7 @@ var NEAR = [
   }
   function openConfirm() {
     if (!picked().length) return;
-    sendErr = ''; sendLocked = false;
+    sendErr = ''; retry = false;
     $('#confirm').hidden = false; document.body.style.overflow = 'hidden';
     sum();      // after it is shown: sum() draws the list and total only in an open sheet
     var first = $('#when [aria-pressed="true"]') || $('#when [data-when]'); if (first) first.focus();

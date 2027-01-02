@@ -10,6 +10,8 @@
 <meta name="apple-mobile-web-app-title" content="Hari Om Niwas">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Hari Om Niwas</title>
+<!-- Version = year.number: one step up at every go-live (27.1, 27.2 ... 28.1), with the date. Shown in Settings. -->
+<meta name="app-version" content="27.1 · 2 Jan 2027">
 <link rel="preconnect" href="https://hon-kitchen.panwarajay149.workers.dev" crossorigin>
 <link rel="manifest" href="/kitchen/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="/kitchen/apple-touch-icon.png?v=3">
@@ -273,7 +275,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/kitchen/qr.js?v=1"></script>
-<script src="/kitchen/cal.js?v=3"></script>
+<script src="/kitchen/cal.js?v=4"></script>
 <script src="/kitchen/laundry.js?v=6"></script>
 <script>
 (function () {
@@ -539,8 +541,11 @@
   function mustAck(o) { return o.status === 'new'; }
   // On a changeover day the order could be either guest's: say whose bill it is on, and let the captain move it.
   function stayTxt(s) { return s ? esc(s.src || '') + ' · ' + dateRange(s.start, s.end) : L('किसी बिल में नहीं', 'No bill'); }
+  // Only when it is really unclear: ordered between 10 am (checkout) and 12 noon (check-in) on a changeover day, or on no bill.
+  // Any other order on that day can still be moved from its edit screen.
+  function unclear(o) { var h = parts(o.created).h; return !!o.bills && (!o.stay || (h >= 10 && h < 12)); }
   function billLine(o) {
-    if (!o.bills) return '';
+    if (!unclear(o)) return '';
     return '<div class="billln"><span>🧾 ' + L('बिल: ', 'Bill: ') + '<b>' + stayTxt(o.stay).replace(' · ', '<br>') + '</b></span>' +
       (isCap() ? '<button class="btn ghost small" data-bill="' + o.id + '">' + L('बिल बदलें', 'Change bill') + '</button>' : '') + '</div>';
   }
@@ -570,7 +575,7 @@
   function orderCard(o) {
     var cls = mustAck(o) ? 'card new' : o.status === 'ack' ? 'card' : 'card done';
     var seen = Object.keys(o.acks || {}).map(nm);
-    var meta = ['#' + o.id, o.bills && o.status !== 'cancelled' ? '' : o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : L('बुकिंग नहीं मिली', 'No booking found'), o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', L('आया ', 'came ') + clockEn(o.created), o.by !== 'guest' ? L('जोड़ा: ', 'added by ') + nm(o.by) : '', seen.length && o.status !== 'served' ? L('✓ ' + seen.join(', ') + ' ने देखा', '✓ seen by ' + seen.join(', ')) : ''].filter(Boolean).join(' · ');
+    var meta = ['#' + o.id, unclear(o) && o.status !== 'cancelled' ? '' : o.stay ? esc(o.stay.src) + ' · ' + dateRange(o.stay.start, o.stay.end) : L('बुकिंग नहीं मिली', 'No booking found'), o.room === 'bedroom' ? 'Bedroom' : o.room === 'living' ? 'Living room' : '', L('आया ', 'came ') + clockEn(o.created), o.by !== 'guest' ? L('जोड़ा: ', 'added by ') + nm(o.by) : '', seen.length && o.status !== 'served' ? L('✓ ' + seen.join(', ') + ' ने देखा', '✓ seen by ' + seen.join(', ')) : ''].filter(Boolean).join(' · ');
     var btns = '';
     if (!isCap()) btns = '';
     else if (mustAck(o)) btns = '<button class="btn go" data-act="ack" data-id="' + o.id + '">' + B('ठीक है, देख लिया ✓', 'Got it ✓') + '</button>';
@@ -684,7 +689,7 @@
   function openEditor(o, stay) {
     if (state.menu.length) freshMenu();      // prices may have been changed on another phone
     ensureMenu().then(function () {
-      ed = o ? { timeTouched: false, id: o.id, items: o.items.map(function (i) { return Object.assign({}, i); }), serveAt: o.serveAt, note: o.note || '', status: o.status }
+      ed = o ? { timeTouched: false, id: o.id, items: o.items.map(function (i) { return Object.assign({}, i); }), serveAt: o.serveAt, note: o.note || '', status: o.status, bills: o.bills }
              : { id: null, stay: stay, items: [], serveAt: nowMs(), note: '', served: true };
       paintEditor(); $('#sheet').hidden = false;
     }).catch(fail);
@@ -710,6 +715,7 @@
     h += '<label class="f">' + B('नोट ', 'Note') + '</label><textarea class="inp" id="ed-note" rows="2">' + esc(ed.note) + '</textarea>';
     if (!ed.id) h += '<label class="f">' + B('अभी की स्थिति ', 'Status') + '</label><div class="seg" id="ed-served"><button data-s="1" aria-pressed="' + !!ed.served + '">' + B('दे दिया ', 'Already served') + '</button><button data-s="0" aria-pressed="' + !ed.served + '">' + B('बनाना है ', 'To make') + '</button></div>';
     h += '<div class="row"><button class="btn" id="ed-save">' + B('सेव करें', 'Save') + '</button><button class="btn ghost" id="ed-close">' + B('बंद', 'Close') + '</button></div>';
+    if (ed.id && ed.bills && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" data-bill="' + ed.id + '" style="flex:1">' + L('दूसरे मेहमान के बिल में डालें', 'Move to another guest\'s bill') + '</button></div>';
     if (ed.id && ed.status !== 'cancelled') h += '<div class="row"><button class="btn ghost small" id="ed-cancel" style="flex:1;color:var(--red)">' + L('ऑर्डर रद्द करें — Cancel order', 'Cancel order') + '</button></div>';
     $('#panel').innerHTML = h;
   }
@@ -780,10 +786,10 @@
       s.orders.forEach(function (o) { state.billOrders[o.id] = o; });
       var rows = s.orders.map(function (o) {
         return '<tr class="bx"' + (isCap() ? ' data-act="edit" data-id="' + o.id + '"' : '') + '><td>' + o.items.map(function (i) { return i.qty + ' × ' + esc(EN ? i.name : i.hi); }).join(', ') +
-          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div>' + (o.bills && isCap() ? '<button class="btn ghost small" data-bill="' + o.id + '" style="margin-top:6px">' + L('बिल बदलें', 'Change bill') + '</button>' : '') + '</td><td>' + rs(o.total) + '</td></tr>';
+          '<div class="t">#' + o.id + ' · ' + dayWord(o.serveAt) + ' ' + clock(o.serveAt) + (o.status === 'served' ? ' · ✓' : o.status === 'new' ? L(' · नया', ' · new') : L(' · बनाना है', ' · to make')) + (o.by !== 'guest' ? ' · ' + nm(o.by) : '') + '</div>' + '</td><td>' + rs(o.total) + '</td></tr>';
       }).join('');
       var head = '<div class="top"><div><span class="src">' + esc(s.src || L('बिना बुकिंग', 'No booking')) + '</span>' + (s.current && nowMs() < Date.parse(s.end + 'T10:00:00+05:30') ? '<span class="tag now">' + L('अभी यहाँ', 'Here now') + '</span>' : inToday && !s.current ? '<span class="tag">' + L('आज आएंगे', 'Arrives today') + '</span>' : '') + (s.paid ? '<span class="tag paid">✓ ' + (s.paid.method === 'upi' ? 'UPI' : s.paid.method === 'cash' ? L('कैश', 'Cash') : L('पेड', 'Paid')) + ' ' + rs(s.paid.amount) + '</span>' : '') +
-        '<div class="dates">' + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount !== s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(Math.abs(s.total - s.paid.amount)) + (s.paid.amount < s.total ? L(' बाकी', ' due') : L(' ज़्यादा मिले', ' extra paid')) + '</div>' : '') + '</div></div>';
+        '<div class="dates">' + (s.ref ? esc(s.ref) + '<br>' : '') + dateRange(s.start, s.end) + ' · ' + s.orders.length + L(' ऑर्डर', s.orders.length === 1 ? ' order' : ' orders') + '</div></div><div class="sum">' + rs(s.total) + (s.paid && s.paid.amount !== s.total ? '<div class="warn" style="font-size:14px;margin:4px 0 0">' + rs(Math.abs(s.total - s.paid.amount)) + (s.paid.amount < s.total ? L(' बाकी', ' due') : L(' ज़्यादा मिले', ' extra paid')) + '</div>' : '') + '</div></div>';
       var due = s.total - (s.paid ? s.paid.amount : 0);
       var body = (rows ? '<table class="bill">' + rows + '</table>' : '<div class="meta">' + L('अभी कोई ऑर्डर नहीं', 'No orders yet') + '</div>') +
         (due > 0 ? '<div class="row"><button class="btn ghost small" data-qr="' + idx + '" style="flex:1">📲 ' + L('QR दिखाएं · ', 'Show QR · ') + rs(due) + '</button></div>' : '') + (!isCap() ? '' :
@@ -798,10 +804,10 @@
   $('#tab-stays').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-add]'))) return openEditor(null, state.stays[+b.getAttribute('data-add')]);
-    if ((b = e.target.closest('[data-qr]'))) { var q = state.stays[+b.getAttribute('data-qr')]; return showQr(q.total - (q.paid ? q.paid.amount : 0), 'Food ' + (q.src || '') + ' ' + q.start + ' to ' + q.end, L('खाना', 'Food') + ' · ' + (q.src || '') + ' ' + dateRange(q.start, q.end)); }
+    if ((b = e.target.closest('[data-qr]'))) { var q = state.stays[+b.getAttribute('data-qr')]; return showQr(q.total - (q.paid ? q.paid.amount : 0), 'Food ' + (q.ref || (q.src || '') + ' ' + q.start + ' to ' + q.end), L('खाना', 'Food') + ' · ' + (q.src || '') + ' ' + dateRange(q.start, q.end)); }
     if ((b = e.target.closest('[data-paid]'))) {
       var s = state.stays[+b.getAttribute('data-paid')];
-      $('#panel').innerHTML = '<h3>' + L('पैसे मिल गए · ', 'Paid · ') + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + '</div>' +
+      $('#panel').innerHTML = '<h3>' + L('पैसे मिल गए · ', 'Paid · ') + rs(s.total) + '</h3><div class="meta">' + esc(s.src || '') + ' · ' + dateRange(s.start, s.end) + (s.ref ? ' · ' + esc(s.ref) : '') + '</div>' +
         '<label class="f">' + B('कितने मिले ', 'Amount') + '</label><input class="inp" id="pd-amt" inputmode="numeric" value="' + s.total + '">' +
         '<div class="row"><button class="btn ok" data-pay="upi">UPI</button><button class="btn ok" data-pay="cash">' + L('कैश', 'Cash') + '</button><button class="btn ghost" id="ed-close">' + L('बंद', 'Close') + '</button></div>';
       $('#sheet').hidden = false;
@@ -937,8 +943,27 @@
         '<div class="meta">' + (state.upi ? L('सभी फ़ोन पर यही QR दिखेगा', 'Every phone shows this QR') : L('अभी UPI ID नहीं डाली', 'No UPI ID yet')) + '</div></div>' +
         '<div class="card"><b>' + L('भाषा', 'Language') + '</b> <span class="en">' + L('सिर्फ़ इस फ़ोन के लिए · this phone only', 'this phone only') + '</span>' +
         '<div class="seg" id="me-lang"><button data-lang="hi" aria-pressed="' + !EN + '">हिंदी + English</button><button data-lang="en" aria-pressed="' + EN + '">English only</button></div></div>' +
-        '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>';
+        '<div class="card"><button class="btn ghost small" id="me-out">' + B('लॉग आउट ', 'Sign out') + '</button></div>' +
+        '<div class="meta" id="me-ver" style="text-align:center;margin:14px 0 6px">' + verHtml() + '</div>';
     }
+    checkVersion();
+  }
+  // ---- which version is on this phone, and is it the one on the website? ----
+  var VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '', liveVersion = '';
+  function verHtml() {
+    return L('वर्ज़न ', 'Version ') + esc(VERSION) + (!liveVersion ? '' : liveVersion === VERSION ? ' · ✓ ' + L('सबसे नया', 'latest')
+      : '<br><button class="btn ok small" id="me-update" style="margin-top:8px">' + L('नया वर्ज़न लें · ', 'Update to ') + esc(liveVersion.split(' ')[0]) + '</button>');
+  }
+  function checkVersion() {
+    // ?live: the copy saved on the phone is only used for the plain address, so this always asks the website
+    fetch('/kitchen/?live=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = t.match(/<meta name="app-version" content="([^"]+)"/); if (!m) return;
+      liveVersion = m[1]; if ($('#me-ver')) $('#me-ver').innerHTML = verHtml();
+    }).catch(function () {});   // no network: just the number
+  }
+  function getUpdate() {   // drop the saved page so the reload takes the website's; it is saved again right after
+    var go = function () { location.reload(); };
+    if (window.caches) caches.open('hon-shell').then(function (c) { return c.delete('/kitchen/'); }).then(go, go); else go();
   }
   function subsHtml() {
     if (!state.subs) return '<div class="meta">…</div>';
@@ -954,6 +979,7 @@
     }).catch(function () {});
   }
   $('#tab-me').addEventListener('click', function (e) {
+    if (e.target.closest('#me-update')) return getUpdate();
     if (e.target.closest('#me-on')) return turnOnAlerts().then(paintMe);
     var rb = e.target.closest('[data-ring]');
     if (rb) {

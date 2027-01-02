@@ -140,6 +140,21 @@ const isStay = (b) => b.nights <= 30 && (b.source !== 'manual' || b.kind === 'di
 // The calendar names every dashboard entry "Blocked". Only direct bookings count as stays, so here that name means a direct booking
 // (applied when reading, so orders saved earlier as "Blocked" are fixed too).
 const srcName = (s) => (s === 'Blocked' ? 'Direct' : s);
+// A stay's bill is kept under our own reference (HON-270110-A), which the calendar sync gives every stay and keeps when dates change.
+// Bills saved before that (31 Dec 2026) are under the platform's ID. Nothing in them is rewritten: findStay knows both, so they
+// open on the same stay. "uid" in this file and in the app means this key, whichever kind it is.
+const stayKey = (b) => b.ref || b.uid;
+const findStay = (list, key) => (key ? list.find((b) => b.ref === key) || list.find((b) => b.uid === key) || list.find((b) => (b.was || []).includes(key)) : null) || null;
+const stayOut = (b) => ({ uid: stayKey(b), ...(b.ref ? { ref: b.ref } : {}), src: srcName(b.sourceName), start: b.start, end: b.end });
+const staysIn = (cal) => (cal.bookings || []).filter(isStay);
+// The key for any ID a stay has had. "gone" is the calendar's list of stays that were cancelled or dropped out.
+const keyOf = (cal, k) => { const b = findStay(staysIn(cal), k) || findStay(cal.gone || [], k); return b ? stayKey(b) : k || null; };
+// A saved stay as the calendar has it now (dates can have changed since). Gone from the calendar: as it was saved.
+function stayNow(cal, s) {
+  if (!s) return s;
+  const b = findStay(staysIn(cal), s.uid), uid = keyOf(cal, s.uid);
+  return b ? stayOut(b) : { ...s, uid, ...(/^HON-/.test(uid) ? { ref: uid } : {}) };
+}
 async function stayAt(env, ms) {
   const cal = await calendar(env), day = istDate(ms);
   // In-house from check-in day through checkout day (covers late checkouts).
@@ -155,10 +170,11 @@ async function stayAt(env, ms) {
 
 // The stays an order could belong to: everyone in the house on the day it was placed. More than one only on a changeover day.
 async function billsFor(env, orders) {
-  const list = ((await calendar(env)).bookings || []).filter(isStay);
-  return orders.map((v) => {
+  const cal = await calendar(env), list = staysIn(cal);
+  return orders.map((o) => {
+    const v = { ...o, stay: stayNow(cal, o.stay) };
     const day = istDate(v.created);
-    const bills = list.filter((b) => b.start <= day && day <= b.end).map((b) => ({ uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end }));
+    const bills = list.filter((b) => b.start <= day && day <= b.end).map(stayOut);
     if (v.stay && !bills.some((b) => b.uid === v.stay.uid)) bills.push(v.stay);
     bills.sort((a, b) => (a.start < b.start ? -1 : 1));
     return bills.length > 1 || (bills.length && !v.stay) ? { ...v, bills } : v;
@@ -330,6 +346,12 @@ async function guestOrder(req, env, ctx) {
   const b = await req.json().catch(() => null);
   if (!b) return json(req, 400, { error: 'Bad request.' });
   if (!(await keyOk(env, String(b.k || '')))) { await sleep(800); return json(req, 403, { error: 'no-key' }); }
+  // The page gives each order its own random number and sends it again when the signal drops: the same number is the same order.
+  const rid = /^[0-9a-f]{32}$/.test(b.rid || '') ? b.rid : null;
+  const placed = (r) => json(req, 200, { id: r.id, token: r.token, serveAt: r.serve_at, total: r.total, tooSoon: !!r.too_soon, items: JSON.parse(r.items) });
+  const sent = () => env.DB.prepare('SELECT * FROM orders WHERE token = ?').bind(rid).first();
+  const before = rid && await sent();
+  if (before) return placed(before);
   const ip = await sha('ip:' + (req.headers.get('CF-Connecting-IP') || ''));
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE ip = ? AND created > ?').bind(ip, now() - HOUR).first();
   if (recent.n >= 10) return json(req, 429, { error: 'Too many orders in an hour. Please message us on WhatsApp.' });
@@ -341,17 +363,18 @@ async function guestOrder(req, env, ctx) {
   const stay = await stayAt(env, created);
   const note = clean(b.note, 500) || null;
   const noteHi = await translate(env, note);
-  const token = randomToken();
+  const token = rid || randomToken();
   const room = ['bedroom', 'living'].includes(b.room) ? b.room : null;
   const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, room, when_kind, when_text,
       serve_at, too_soon, items, total, note, note_hi, status, alerts, last_alert, token, ip)
-      VALUES (?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 1, ?, ?, ?) RETURNING *`)
-    .bind(created, stay ? stay.uid : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null,
-      room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip).first();
+      SELECT ?, 'guest', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 1, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM orders WHERE token = ?) RETURNING *`)
+    .bind(created, stay ? stayKey(stay) : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null,
+      room, st.kind, st.text, st.at, st.tooSoon, JSON.stringify(items), totalOf(items), note, noteHi, created, token, ip, token).first();
+  if (!r) return placed(await sent());   // two tries arrived together: the other one saved it
   // The order is saved: from here nothing may fail the request, or the guest would also send it on WhatsApp.
   ctx.waitUntil(pushAll(env, orderPush(r, 'new'), null, null, { id: r.id, kind: 'new' }).catch(() => {}));
   try { await log(env, r.id, 'guest', 'placed: ' + items.map((i) => i.qty + ' × ' + i.name).join(', ')); } catch (e) { /* log only */ }
-  return json(req, 200, { id: r.id, token, serveAt: r.serve_at, total: r.total, tooSoon: !!r.too_soon, items });
+  return placed(r);
 }
 
 async function guestStatus(req, env, id, url) {
@@ -410,7 +433,7 @@ async function staffRoute(req, env, ctx, url, who) {
   }
 
   // Laundry has no captain: anyone signed in can do everything.
-  if (p === '/api/laundry' || p.startsWith('/api/laundry/')) return laundry(req, env, { json, now, clean, istDate, calendar, isStay, srcName }, url, who, body || {});
+  if (p === '/api/laundry' || p.startsWith('/api/laundry/')) return laundry(req, env, { json, now, clean, istDate, calendar, isStay, findStay, stayOut, stayNow }, url, who, body || {});
 
   const captain = await captainOf(env);
   if (p === '/api/captain' && m === 'POST') {
@@ -442,14 +465,15 @@ async function staffRoute(req, env, ctx, url, who) {
     if (!o || o.status === 'deleted') return json(req, 404, { error: 'No such order.' });
     if (act === 'move' && m === 'POST') {   // to the other stay's bill
       const [v] = await billsFor(env, [view(o)]);
-      const to = (v.bills || []).find((b) => b.uid === body.stayUid);
+      const cal = await calendar(env);   // keyOf: a phone can still show the older ID
+      const to = (v.bills || []).find((b) => b.uid === keyOf(cal, body.stayUid));
       if (!to) return json(req, 400, { error: 'यह ऑर्डर उस बिल में नहीं जा सकता — this order can\'t go on that bill.' });
       // "from" is the bill the phone was showing: if another phone moved it meanwhile, say so
-      if ((body.from || null) !== (o.stay_uid || null)) return json(req, 409, { error: 'बिल अभी किसी और ने बदला है, फिर देखें — someone just changed this bill, look again.' });
+      if (keyOf(cal, body.from) !== keyOf(cal, o.stay_uid)) return json(req, 409, { error: 'बिल अभी किसी और ने बदला है, फिर देखें — someone just changed this bill, look again.' });
       const done = await env.DB.prepare('UPDATE orders SET stay_uid = ?, stay_src = ?, stay_start = ?, stay_end = ? WHERE id = ? AND stay_uid IS ?')
         .bind(to.uid, to.src, to.start, to.end, id, o.stay_uid).run();
       if (!done.meta.changes) return json(req, 409, { error: 'बिल अभी किसी और ने बदला है, फिर देखें — someone just changed this bill, look again.' });
-      if (to.uid !== o.stay_uid) await log(env, id, who, 'bill: ' + (o.stay_uid ? srcName(o.stay_src) + ' ' + o.stay_start + ' to ' + o.stay_end : 'none') + ' -> ' + to.src + ' ' + to.start + ' to ' + to.end);
+      if (to.uid !== keyOf(cal, o.stay_uid)) await log(env, id, who, 'bill: ' + (o.stay_uid ? srcName(o.stay_src) + ' ' + o.stay_start + ' to ' + o.stay_end : 'none') + ' -> ' + to.src + ' ' + to.start + ' to ' + to.end);
       return json(req, 200, (await billsFor(env, [view(await getOrder(env, id))]))[0]);
     }
     if (act && m === 'POST') {
@@ -507,7 +531,7 @@ async function staffRoute(req, env, ctx, url, who) {
     const t = now(), serveAt = Number.isFinite(+body.serveAt) && +body.serveAt > 0 ? +body.serveAt : t;
     let stay = null;
     if (body.stayUid) {
-      stay = ((await calendar(env)).bookings || []).find((b) => b.uid === body.stayUid) || null;
+      stay = findStay((await calendar(env)).bookings || [], body.stayUid);
       if (!stay) {   // gone from the calendar feed: take it from that stay's earlier orders
         const o = await env.DB.prepare('SELECT stay_uid, stay_src, stay_start, stay_end FROM orders WHERE stay_uid = ? LIMIT 1').bind(body.stayUid).first();
         if (!o) return json(req, 400, { error: 'That stay is not in the calendar any more.' });
@@ -518,7 +542,7 @@ async function staffRoute(req, env, ctx, url, who) {
     const served = !!body.served;
     const r = await env.DB.prepare(`INSERT INTO orders (created, by, stay_uid, stay_src, stay_start, stay_end, when_kind, when_text, serve_at,
         items, total, note, status, ack_by, ack_at, served_by, served_at, acks, alerts, last_alert) VALUES (?, ?, ?, ?, ?, ?, 'time', 'Added by family', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING *`)
-      .bind(t, who, stay ? stay.uid : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
+      .bind(t, who, stay ? stayKey(stay) : null, stay ? srcName(stay.sourceName) : null, stay ? stay.start : null, stay ? stay.end : null, serveAt,
         JSON.stringify(items), totalOf(items), note, served ? 'served' : 'ack', who, t, served ? who : null, served ? t : null,
         JSON.stringify({ [who]: t }), served ? MAX_ALERTS : 0).first();
     await log(env, r.id, who, 'added by family: ' + items.map((i) => i.qty + ' × ' + i.name + ' @' + i.price).join(', '));
@@ -530,14 +554,14 @@ async function staffRoute(req, env, ctx, url, who) {
     const since = istDate(now() - 45 * 24 * HOUR);
     const orders = await billsFor(env, (await env.DB.prepare("SELECT * FROM orders WHERE status NOT IN ('cancelled','deleted') AND (stay_end >= ? OR stay_uid IS NULL AND created > ?) ORDER BY created")
       .bind(since, now() - 45 * 24 * HOUR).all()).results.map(view));
-    const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid').all()).results || []).map((x) => [x.stay_uid, x]));
+    const paid = Object.fromEntries(((await env.DB.prepare('SELECT * FROM paid ORDER BY at').all()).results || []).map((x) => [keyOf(cal, x.stay_uid), x]));   // the latest wins
     const map = new Map();
-    for (const b of (cal.bookings || []).filter(isStay)) {
-      if (b.end >= since && b.start <= istDate(now() + 2 * 24 * HOUR)) map.set(b.uid, { uid: b.uid, src: srcName(b.sourceName), start: b.start, end: b.end, nights: b.nights, orders: [] });
+    for (const b of staysIn(cal)) {
+      if (b.end >= since && b.start <= istDate(now() + 2 * 24 * HOUR)) map.set(stayKey(b), { ...stayOut(b), nights: b.nights, orders: [] });
     }
     for (const o of orders) {
       const k = o.stay ? o.stay.uid : 'none-' + istDate(o.created);
-      if (!map.has(k)) map.set(k, o.stay ? { uid: k, src: o.stay.src, start: o.stay.start, end: o.stay.end, orders: [] } : { uid: k, src: null, start: istDate(o.created), end: istDate(o.created), orders: [] });
+      if (!map.has(k)) map.set(k, o.stay ? { ...o.stay, orders: [] } : { uid: k, src: null, start: istDate(o.created), end: istDate(o.created), orders: [] });
       map.get(k).orders.push(o);
     }
     const stays = [...map.values()].map((s) => ({
@@ -553,9 +577,13 @@ async function staffRoute(req, env, ctx, url, who) {
     // Never save a payment we couldn't read as ₹0
     const amount = String(body.amount == null ? '' : body.amount).replace(/[₹,\s]/g, '');
     if (!body.undo && !/^\d{1,7}(\.\d+)?$/.test(amount)) return json(req, 400, { error: 'राशि में सिर्फ़ अंक डालें — amount: digits only' });
-    if (body.undo) await env.DB.prepare('DELETE FROM paid WHERE stay_uid = ?').bind(uid).run();
-    else await env.DB.prepare('INSERT OR REPLACE INTO paid (stay_uid, amount, method, who, at) VALUES (?, ?, ?, ?, ?)')
-      .bind(uid, Math.round(+amount), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()).run();
+    // One payment per stay: drop any saved under the stay's other IDs, then save this one.
+    const cal = await calendar(env), b = findStay(staysIn(cal), uid) || findStay(cal.gone || [], uid);
+    const key = b ? stayKey(b) : uid, ids = [...new Set([uid, key, ...(b ? [b.uid, ...(b.was || [])] : [])])];
+    const todo = ids.map((k) => env.DB.prepare('DELETE FROM paid WHERE stay_uid = ?').bind(k));
+    if (!body.undo) todo.push(env.DB.prepare('INSERT OR REPLACE INTO paid (stay_uid, amount, method, who, at) VALUES (?, ?, ?, ?, ?)')
+      .bind(key, Math.round(+amount), ['cash', 'upi', 'other'].includes(body.method) ? body.method : 'other', who, now()));
+    await env.DB.batch(todo);
     await log(env, null, who, (body.undo ? 'unpaid ' : 'paid ' + body.method + ' ₹' + amount + ' ') + uid);
     return json(req, 200, { ok: true });
   }
