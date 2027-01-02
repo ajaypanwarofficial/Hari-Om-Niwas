@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T13:00:28.340Z",
+  "generatedAt": "2027-01-02T07:15:44.511Z",
   "feedFormat": 6,
   "tokenExpires": "2027-09-23",
   "sources": [
@@ -45,7 +45,8 @@
       "start": "2026-09-21",
       "end": "2026-09-22",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-260921-A"
     },
     {
       "uid": "manual-2026-10-02-2026-10-03",
@@ -56,7 +57,8 @@
       "start": "2026-10-02",
       "end": "2026-10-04",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261002-A"
     },
     {
       "uid": "manual-2026-10-10-2026-10-11",
@@ -77,7 +79,8 @@
       "start": "2026-10-17",
       "end": "2026-10-18",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261017-A"
     },
     {
       "uid": "manual-2026-10-18-2026-10-18",
@@ -88,7 +91,8 @@
       "start": "2026-10-18",
       "end": "2026-10-19",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261018-A"
     },
     {
       "uid": "manual-2026-10-22-2026-10-23",
@@ -99,7 +103,8 @@
       "start": "2026-10-22",
       "end": "2026-10-24",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261022-A"
     },
     {
       "uid": "1418fb94e984-426cdc0507a09f8f52bdb2678efe7742@airbnb.com",
@@ -109,7 +114,8 @@
       "start": "2026-10-24",
       "end": "2026-10-25",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261024-A"
     },
     {
       "uid": "manual-2026-10-26-2026-10-27",
@@ -120,7 +126,8 @@
       "start": "2026-10-26",
       "end": "2026-10-28",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261026-A"
     },
     {
       "uid": "b99e676f772e483c1e0e0355881c4ecb@booking.com",
@@ -130,7 +137,8 @@
       "start": "2026-11-01",
       "end": "2026-11-02",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261101-A"
     },
     {
       "uid": "1418fb94e984-1376c38bfb5865f47e0e664e15cd8294@airbnb.com",
@@ -140,7 +148,8 @@
       "start": "2026-11-04",
       "end": "2026-11-06",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261104-A"
     },
     {
       "uid": "manual-2026-11-10-2026-11-10",
@@ -151,7 +160,8 @@
       "start": "2026-11-10",
       "end": "2026-11-11",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261110-A"
     },
     {
       "uid": "manual-2026-11-11-2026-11-12",
@@ -162,7 +172,8 @@
       "start": "2026-11-11",
       "end": "2026-11-13",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261111-A"
     },
     {
       "uid": "manual-2026-11-13-2026-11-13",
@@ -173,7 +184,8 @@
       "start": "2026-11-13",
       "end": "2026-11-14",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261113-A"
     },
     {
       "uid": "1418fb94e984-550e796f51c19f1f11be96132bad269a@airbnb.com",
@@ -183,7 +195,8 @@
       "start": "2026-11-15",
       "end": "2026-11-16",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261115-A"
     },
     {
       "uid": "ab04071b3d0c41292d5942e4befff3d6@booking.com",
@@ -193,7 +206,8 @@
       "start": "2026-11-18",
       "end": "2026-11-20",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261118-A"
     },
     {
       "uid": "ingo-2026-11-20-2026-11-22",
@@ -203,7 +217,8 @@
       "start": "2026-11-20",
       "end": "2026-11-22",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261120-A"
     },
     {
       "uid": "1418fb94e984-2ec7dc9d1e588f4ed5450b7d85aaa68d@airbnb.com",
@@ -213,7 +228,8 @@
       "start": "2026-11-22",
       "end": "2026-11-23",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261122-A"
     },
     {
       "uid": "1418fb94e984-068c18684117f38c37395aa48f78fa41@airbnb.com",
@@ -223,7 +239,8 @@
       "start": "2026-11-26",
       "end": "2026-11-28",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261126-A"
     },
     {
       "uid": "1418fb94e984-4cebd83c1eb237c309b488382e3a83cf@airbnb.com",
@@ -233,7 +250,8 @@
       "start": "2026-11-28",
       "end": "2026-11-30",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261128-A"
     },
     {
       "uid": "1418fb94e984-cb477ee8036f3de6105f23f917428baf@airbnb.com",
@@ -243,7 +261,8 @@
       "start": "2026-11-30",
       "end": "2026-12-02",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261130-A"
     },
     {
       "uid": "1418fb94e984-bb9674f2a49a9a5169e5c9091cec50b5@airbnb.com",
@@ -253,7 +272,8 @@
       "start": "2026-12-02",
       "end": "2026-12-03",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261202-A"
     },
     {
       "uid": "1418fb94e984-9c4b291b6fb89d5bc1a1ee91a3ad9294@airbnb.com",
@@ -263,7 +283,8 @@
       "start": "2026-12-03",
       "end": "2026-12-04",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261203-A"
     },
     {
       "uid": "7b0b612e2f42580047959ed555fcf305@booking.com",
@@ -273,7 +294,8 @@
       "start": "2026-12-04",
       "end": "2026-12-06",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261204-A"
     },
     {
       "uid": "1418fb94e984-597536f07a84ab0725be0a712294670c@airbnb.com",
@@ -283,7 +305,8 @@
       "start": "2026-12-06",
       "end": "2026-12-08",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261206-A"
     },
     {
       "uid": "manual-2026-12-10-2026-12-10",
@@ -294,7 +317,8 @@
       "start": "2026-12-10",
       "end": "2026-12-11",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261210-A"
     },
     {
       "uid": "1418fb94e984-5904e8d40f013bc02e69425598a00833@airbnb.com",
@@ -304,7 +328,8 @@
       "start": "2026-12-11",
       "end": "2026-12-13",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261211-A"
     },
     {
       "uid": "9e9f6f5d-20c3-9447-9833-ffa6a3d1568a@agoda.com",
@@ -314,7 +339,8 @@
       "start": "2026-12-13",
       "end": "2026-12-14",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261213-A"
     },
     {
       "uid": "1418fb94e984-cec544593f1f9c66b6c35108e1a80afa@airbnb.com",
@@ -324,7 +350,8 @@
       "start": "2026-12-14",
       "end": "2026-12-15",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261214-A"
     },
     {
       "uid": "1418fb94e984-6f0a759bd85aa9e9dccac8e91e94c4a0@airbnb.com",
@@ -334,7 +361,8 @@
       "start": "2026-12-15",
       "end": "2026-12-17",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261215-A"
     },
     {
       "uid": "1418fb94e984-bfac04d38c96cfc45532bac6773136df@airbnb.com",
@@ -344,7 +372,8 @@
       "start": "2026-12-18",
       "end": "2026-12-20",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261218-A"
     },
     {
       "uid": "manual-2026-12-20-2026-12-20",
@@ -355,7 +384,8 @@
       "start": "2026-12-20",
       "end": "2026-12-21",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261220-A"
     },
     {
       "uid": "1418fb94e984-6904fbde9c5eb930cd0964cdb42fdbdb@airbnb.com",
@@ -365,7 +395,8 @@
       "start": "2026-12-21",
       "end": "2026-12-23",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261221-A"
     },
     {
       "uid": "1418fb94e984-482140337e2f1a21cbb3b923bcab80f6@airbnb.com",
@@ -375,7 +406,8 @@
       "start": "2026-12-23",
       "end": "2026-12-26",
       "allDay": true,
-      "nights": 3
+      "nights": 3,
+      "ref": "HON-261223-A"
     },
     {
       "uid": "1418fb94e984-6543cb83150b1114a2f49c12a8aba60c@airbnb.com",
@@ -385,7 +417,8 @@
       "start": "2026-12-26",
       "end": "2026-12-27",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261226-A"
     },
     {
       "uid": "1418fb94e984-bccffeae194f06375d131927fc433c2e@airbnb.com",
@@ -395,7 +428,8 @@
       "start": "2026-12-27",
       "end": "2026-12-29",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-261227-A"
     },
     {
       "uid": "1418fb94e984-5d983ffc3442207ced4115ecdd59010d@airbnb.com",
@@ -405,7 +439,8 @@
       "start": "2026-12-29",
       "end": "2026-12-30",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-261229-A"
     },
     {
       "uid": "1418fb94e984-25ab548c92e99e878072999f76e33cee@airbnb.com",
@@ -415,7 +450,8 @@
       "start": "2026-12-30",
       "end": "2027-01-02",
       "allDay": true,
-      "nights": 3
+      "nights": 3,
+      "ref": "HON-261230-A"
     },
     {
       "uid": "1418fb94e984-37f5ef6ab5e1df356616e5bf1f3d487b@airbnb.com",
@@ -425,7 +461,8 @@
       "start": "2027-01-02",
       "end": "2027-01-03",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-270102-A"
     },
     {
       "uid": "076ca0226bc1d07499c3603376c08049@booking.com",
@@ -435,7 +472,8 @@
       "start": "2027-01-03",
       "end": "2027-01-10",
       "allDay": true,
-      "nights": 7
+      "nights": 7,
+      "ref": "HON-270103-A"
     },
     {
       "uid": "ingo-2027-01-12-2027-01-14",
@@ -445,7 +483,8 @@
       "start": "2027-01-12",
       "end": "2027-01-14",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-270112-A"
     },
     {
       "uid": "manual-2027-01-14-2027-01-14",
@@ -456,7 +495,8 @@
       "start": "2027-01-14",
       "end": "2027-01-15",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-270114-A"
     },
     {
       "uid": "1418fb94e984-3b40d0ef6e0a9004eb40d70831bba744@airbnb.com",
@@ -466,7 +506,8 @@
       "start": "2027-01-26",
       "end": "2027-01-28",
       "allDay": true,
-      "nights": 2
+      "nights": 2,
+      "ref": "HON-270126-A"
     },
     {
       "uid": "1418fb94e984-b2166a34e4cad543a36925f5739ad7fb@airbnb.com",
@@ -476,7 +517,8 @@
       "start": "2027-01-29",
       "end": "2027-01-30",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-270129-A"
     },
     {
       "uid": "manual-2027-02-02-2027-02-02",
@@ -487,7 +529,9 @@
       "start": "2027-02-02",
       "end": "2027-02-03",
       "allDay": true,
-      "nights": 1
+      "nights": 1,
+      "ref": "HON-270202-A"
     }
-  ]
+  ],
+  "gone": []
 }
